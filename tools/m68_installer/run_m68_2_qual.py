@@ -162,9 +162,10 @@ def run_qemu_interactive(
                         proc.stdin.flush()
                     cmd_idx += 1
 
-            if stop_marker and stop_marker in buf and cmd_idx >= len(commands):
-                time.sleep(0.3)
-                break
+            if stop_marker and cmd_idx >= len(commands):
+                idx = buf.find(stop_marker)
+                if idx != -1 and "\n" in buf[idx:]:
+                    break
 
             rlist, _, _ = select.select([fd], [], [], 0.2)
             if rlist:
