@@ -174,6 +174,7 @@ def collect_repo_payload(
     build_dir: Path,
     version: str,
     grub_prefix: Path | None = None,
+    grub_core_img: Path | None = None,
     wine_dlls_dir: Path | None = None,
     tier2_dlls_dir: Path | None = None,
     qt_bundle_dir: Path | None = None,
@@ -238,6 +239,8 @@ def collect_repo_payload(
             boot_img = i386_dir / "boot.img"
             if boot_img.is_file():
                 items.append(PayloadItem("BOOT", "\\boot\\grub\\i386-pc\\boot.img", boot_img.read_bytes()))
+            if grub_core_img is not None and grub_core_img.is_file():
+                items.append(PayloadItem("BOOT", "\\boot\\grub\\i386-pc\\core.img", grub_core_img.read_bytes()))
             for mod in sorted(i386_dir.glob("*.mod")):
                 items.append(PayloadItem("BOOT", f"\\boot\\grub\\i386-pc\\{mod.name}", mod.read_bytes()))
 
@@ -268,6 +271,7 @@ def run_self_test() -> int:
         PayloadItem("SYS", "\\APEX\\QT5\\platforms\\qwindows.dll", b"MZ" + b"QWIN" * 777),
         PayloadItem("ESP", "\\EFI\\BOOT\\BOOTX64.EFI", b"MZ" + b"UEFI" * 600),
         PayloadItem("BOOT", "\\boot\\grub\\i386-pc\\boot.img", b"\xeb\x63" + b"\x90" * 508 + b"\x55\xaa"),
+        PayloadItem("BOOT", "\\boot\\grub\\i386-pc\\core.img", b"GRUBCORE" * 512),
     ]
     with tempfile.TemporaryDirectory(prefix="paragon_m68_1_pkg_st_") as td:
         d1 = Path(td) / "build1"
@@ -299,6 +303,7 @@ def main() -> int:
     ap.add_argument("--out-dir", default="build/amd64/install_pkg", help="Output directory for PARAGON.PKG + INSTALL.MAN")
     ap.add_argument("--version", default=None, help="Override version string (default: VERSION file)")
     ap.add_argument("--grub-prefix", default=None, help="Optional GRUB 2.14 prefix directory")
+    ap.add_argument("--grub-core-img", default=None, help="Optional deterministic GRUB 2.14 i386-pc core.img path")
     ap.add_argument("--efi-bootx64", default=None, help="Optional BOOTX64.EFI path for ESP payload")
     ap.add_argument("--wine-dlls-dir", default=None, help="Optional Wine 10.0 PE64 DLLs directory")
     ap.add_argument("--tier2-dlls-dir", default=None, help="Optional Tier 2 MIT DLLs directory")
@@ -316,6 +321,7 @@ def main() -> int:
         build_dir=Path(args.build_dir).resolve(),
         version=version,
         grub_prefix=Path(args.grub_prefix).resolve() if args.grub_prefix else None,
+        grub_core_img=Path(args.grub_core_img).resolve() if args.grub_core_img else None,
         wine_dlls_dir=Path(args.wine_dlls_dir).resolve() if args.wine_dlls_dir else None,
         tier2_dlls_dir=Path(args.tier2_dlls_dir).resolve() if args.tier2_dlls_dir else None,
         qt_bundle_dir=Path(args.qt_bundle_dir).resolve() if args.qt_bundle_dir else None,

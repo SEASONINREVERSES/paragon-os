@@ -441,3 +441,118 @@ int memcmp(const void *a, const void *b, SIZE_T n) {
     return 0;
 }
 #endif
+
+NTSTATUS CmlibBuilderLoadFromHive(CMLIB_BUILDER *builder,
+                                  const uint8_t *hive_data,
+                                  SIZE_T hive_size) {
+    if (!builder || !hive_data) return STATUS_INVALID_PARAMETER;
+    NTSTATUS st = CmlibValidateHive(hive_data, hive_size);
+    if (!NT_SUCCESS(st)) return st;
+
+    const CM_HIVE_HEADER *hdr = (const CM_HIVE_HEADER *)hive_data;
+    if (hdr->KeyCount > CMLIB_MAX_KEYS || hdr->ValueCount > CMLIB_MAX_VALUES) {
+        return STATUS_NO_MEMORY;
+    }
+
+    const CM_HIVE_KEY_DISK *keys =
+        (const CM_HIVE_KEY_DISK *)(hive_data + sizeof(CM_HIVE_HEADER));
+    const CM_HIVE_VALUE_DISK *vals =
+        (const CM_HIVE_VALUE_DISK *)(keys + hdr->KeyCount);
+
+    CmlibBuilderInit(builder);
+    for (uint32_t k = 0U; k < hdr->KeyCount; ++k) {
+        if (keys[k].NameLength == 0U || keys[k].NameLength >= CMLIB_MAX_NAME_LEN) {
+            return STATUS_INVALID_PARAMETER;
+        }
+        char kname[CMLIB_MAX_NAME_LEN];
+        cmlib_memcpy(kname, hive_data + keys[k].NameOffset, keys[k].NameLength);
+        kname[keys[k].NameLength] = '\0';
+
+        uint32_t kidx = 0U;
+        st = CmlibBuilderAddKey(builder, kname, &kidx);
+        if (!NT_SUCCESS(st)) return st;
+
+        uint32_t vstart = keys[k].FirstValueIndex;
+        uint32_t vend   = vstart + keys[k].ValueCount;
+        for (uint32_t v = vstart; v < vend && v < hdr->ValueCount; ++v) {
+            if (vals[v].NameLength == 0U || vals[v].NameLength >= CMLIB_MAX_NAME_LEN ||
+                vals[v].DataLength > CMLIB_MAX_DATA_LEN) {
+                return STATUS_INVALID_PARAMETER;
+            }
+            char vname[CMLIB_MAX_NAME_LEN];
+            cmlib_memcpy(vname, hive_data + vals[v].NameOffset, vals[v].NameLength);
+            vname[vals[v].NameLength] = '\0';
+
+            st = CmlibBuilderAddValue(builder, kidx, vname, vals[v].Type,
+                                      hive_data + vals[v].DataOffset, vals[v].DataLength);
+            if (!NT_SUCCESS(st)) return st;
+        }
+    }
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS CmlibBuilderSetValue(CMLIB_BUILDER *builder,
+                              PCSTR key_name,
+                              PCSTR value_name,
+                              uint32_t type,
+                              const uint8_t *data,
+                              uint32_t data_len) {
+    if (!builder || !key_name || !value_name) return STATUS_INVALID_PARAMETER;
+    SIZE_T klen = cmlib_strlen(key_name);
+    SIZE_T vlen = cmlib_strlen(value_name);
+    if (klen == 0U || klen >= CMLIB_MAX_NAME_LEN ||
+        vlen == 0U || vlen >= CMLIB_MAX_NAME_LEN ||
+        data_len > CMLIB_MAX_DATA_LEN) {
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    /* Find existing key */
+    uint32_t kidx = builder->KeyCount;
+    for (uint32_t k = 0U; k < builder->KeyCount; ++k) {
+        if (cmlib_str_eq_len(key_name, builder->Keys[k].Name, builder->Keys[k].NameLength)) {
+            kidx = k;
+            break;
+        }
+    }
+
+    if (kidx == builder->KeyCount) {
+        NTSTATUS st = CmlibBuilderAddKey(builder, key_name, &kidx);
+        if (!NT_SUCCESS(st)) return st;
+        return CmlibBuilderAddValue(builder, kidx, value_name, type, data, data_len);
+    }
+
+    /* Update existing value in place if present */
+    uint32_t vstart = builder->Keys[kidx].FirstValueIndex;
+    uint32_t vend   = vstart + builder->Keys[kidx].ValueCount;
+    for (uint32_t v = vstart; v < vend && v < builder->ValueCount; ++v) {
+        if (cmlib_str_eq_len(value_name, builder->Values[v].Name, builder->Values[v].NameLength)) {
+            builder->Values[v].Type       = type;
+            builder->Values[v].DataLength = data_len;
+            if (data && data_len > 0U) {
+                cmlib_memcpy(builder->Values[v].Data, data, data_len);
+            }
+            return STATUS_SUCCESS;
+        }
+    }
+
+    /* Insert new value at vend, shifting subsequent values and updating FirstValueIndex */
+    if (builder->ValueCount >= CMLIB_MAX_VALUES) return STATUS_NO_MEMORY;
+    for (uint32_t i = builder->ValueCount; i > vend; --i) {
+        builder->Values[i] = builder->Values[i - 1U];
+    }
+    CMLIB_VALUE_ENTRY *nv = &builder->Values[vend];
+    cmlib_memcpy(nv->Name, value_name, vlen);
+    nv->Name[vlen] = '\0';
+    nv->NameLength = (uint32_t)vlen;
+    nv->Type       = type;
+    nv->DataLength = data_len;
+    if (data && data_len > 0U) {
+        cmlib_memcpy(nv->Data, data, data_len);
+    }
+    builder->ValueCount++;
+    builder->Keys[kidx].ValueCount++;
+    for (uint32_t k = kidx + 1U; k < builder->KeyCount; ++k) {
+        builder->Keys[k].FirstValueIndex++;
+    }
+    return STATUS_SUCCESS;
+}

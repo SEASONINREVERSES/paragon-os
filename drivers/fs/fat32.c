@@ -2253,6 +2253,11 @@ NTSTATUS Fat32MountBlockDev(APEX_BLOCK_DEV *bdev) {
     return STATUS_SUCCESS;
 }
 
+void Fat32CommitPrimaryVolume(void) {
+    g_SavedPrimaryVol = g_Vol;
+    g_HasSavedPrimaryVol = FALSE;
+}
+
 void Fat32RestorePrimaryVolume(void) {
     if (g_Vol.ExtBdev != NULL && g_Vol.ExtBdev->Flush != NULL) {
         (void)g_Vol.ExtBdev->Flush(g_Vol.ExtBdev);
@@ -2261,4 +2266,187 @@ void Fat32RestorePrimaryVolume(void) {
         g_Vol = g_SavedPrimaryVol;
         g_HasSavedPrimaryVol = FALSE;
     }
+}
+
+static NTSTATUS fat32_alloc_next_free_cluster(ULONG *io_scan_sector, ULONG *out_cluster) {
+    if (!io_scan_sector || !out_cluster) return STATUS_INVALID_PARAMETER;
+    uint8_t sector_buf[512];
+    for (ULONG s = *io_scan_sector; s < g_Vol.FatSize32; ++s) {
+        ULONG bytes_read = 0U;
+        NTSTATUS st = fat_dev_read(
+            (ULONGLONG)(g_Vol.FatStartLba + s) * g_Vol.BytesPerSector,
+            sector_buf, 512U, &bytes_read);
+        if (!NT_SUCCESS(st)) return st;
+        const uint32_t *entries = (const uint32_t *)sector_buf;
+        for (ULONG e = 0U; e < 128U; ++e) {
+            ULONG c = s * 128U + e;
+            if (c < 2U) continue;
+            if (c > g_Vol.MaxCluster) return FAT32_STATUS_DISK_FULL;
+            if ((entries[e] & 0x0FFFFFFFU) == 0U) {
+                st = fat32_set_entry(c, 0x0FFFFFFFU);
+                if (!NT_SUCCESS(st)) return st;
+                *io_scan_sector = s;
+                *out_cluster = c;
+                return STATUS_SUCCESS;
+            }
+        }
+    }
+    return FAT32_STATUS_DISK_FULL;
+}
+
+NTSTATUS Fat32WriteStreamFile(PCSTR path,
+                              uint64_t size,
+                              ULONG disposition,
+                              FAT32_STREAM_READ_FN read_cb,
+                              void *read_ctx) {
+    if (!g_Vol.Mounted || !path) return STATUS_INVALID_PARAMETER;
+    if (size > 0ULL && !read_cb) return STATUS_INVALID_PARAMETER;
+    if (size > 0xFFFFFFFFULL) return FAT32_STATUS_DISK_FULL;
+    if (disposition < 1U || disposition > 5U) {
+        return FAT32_STATUS_NOT_SUPPORTED;
+    }
+
+    uint8_t *cbuf = (uint8_t *)ExAllocatePoolWithTag(g_Vol.ClusterBytes, FAT_POOL_TAG);
+    if (!cbuf) return STATUS_NO_MEMORY;
+
+    ULONG dir_head = 0U;
+    char leaf[FAT32_MAX_LFN_SEGMENT + 1U];
+    SIZE_T leaf_len = 0U;
+    BOOLEAN is_root = FALSE;
+    NTSTATUS st = split_parent_and_leaf_lfn(path, cbuf, &dir_head, leaf, &leaf_len, &is_root);
+    if (!NT_SUCCESS(st)) {
+        ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+        return st;
+    }
+    if (is_root) {
+        ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+        return STATUS_ACCESS_DENIED;
+    }
+
+    BOOLEAN needs_lfn = fat32_needs_lfn_write(leaf, leaf_len);
+    ULONG slots_needed = needs_lfn ? (ULONG)((leaf_len + 12U) / 13U) + 1U : 1U;
+
+    FAT32_LFN_WRITE_SCAN scan;
+    st = scan_dir_lfn_for_write(dir_head, leaf, leaf_len, slots_needed, cbuf, &scan);
+    if (!NT_SUCCESS(st)) {
+        ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+        return st;
+    }
+    if (scan.Found && (scan.FoundEnt.Attr & FAT_ATTR_DIRECTORY)) {
+        ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+        return STATUS_ACCESS_DENIED;
+    }
+    if (disposition == 1U && scan.Found) {
+        ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+        return FAT32_STATUS_OBJECT_NAME_COLLISION;
+    }
+    if ((disposition == 3U || disposition == 5U) && !scan.Found) {
+        ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+        return STATUS_OBJECT_NAME_NOT_FOUND;
+    }
+
+    uint8_t name83[11];
+    if (scan.Found) {
+        for (int k = 0; k < 11; ++k) name83[k] = scan.FoundEnt.Name[k];
+    } else {
+        st = fat32_generate_unique_83(dir_head, leaf, leaf_len, cbuf, name83);
+        if (!NT_SUCCESS(st)) {
+            ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+            return st;
+        }
+    }
+
+    ULONG old_first_cluster = scan.Found ? entry_first_cluster(&scan.FoundEnt) : 0U;
+    ULONG new_first = 0U;
+    ULONG prev_cluster = 0U;
+    ULONG scan_sector = 0U;
+    uint64_t written = 0ULL;
+
+    while (written < size) {
+        ULONG cur_cluster = 0U;
+        st = fat32_alloc_next_free_cluster(&scan_sector, &cur_cluster);
+        if (!NT_SUCCESS(st)) {
+            if (new_first >= 2U) fat32_free_chain_nofault(new_first);
+            ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+            return st;
+        }
+        if (new_first == 0U) {
+            new_first = cur_cluster;
+        } else {
+            st = fat32_set_entry(prev_cluster, cur_cluster);
+            if (!NT_SUCCESS(st)) {
+                fat32_free_chain_nofault(cur_cluster);
+                fat32_free_chain_nofault(new_first);
+                ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+                return st;
+            }
+        }
+        prev_cluster = cur_cluster;
+
+        uint64_t rem = size - written;
+        uint32_t chunk = (rem >= (uint64_t)g_Vol.ClusterBytes)
+                       ? (uint32_t)g_Vol.ClusterBytes : (uint32_t)rem;
+        for (ULONG b = 0U; b < g_Vol.ClusterBytes; ++b) cbuf[b] = 0U;
+
+        st = read_cb(read_ctx, written, cbuf, chunk);
+        if (!NT_SUCCESS(st)) {
+            fat32_free_chain_nofault(new_first);
+            ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+            return st;
+        }
+        st = write_cluster(cur_cluster, cbuf);
+        if (!NT_SUCCESS(st)) {
+            fat32_free_chain_nofault(new_first);
+            ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+            return st;
+        }
+        written += (uint64_t)chunk;
+    }
+
+    ULONG ext_dir_cluster = 0U;
+    if (scan.Found) {
+        st = read_cluster(scan.FoundCluster, cbuf);
+        if (!NT_SUCCESS(st)) {
+            if (new_first >= 2U) fat32_free_chain_nofault(new_first);
+            ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+            return st;
+        }
+        FAT32_DIR_ENTRY *ents = (FAT32_DIR_ENTRY *)cbuf;
+        init_dir_entry(&ents[scan.FoundIdx], name83, FAT_ATTR_ARCHIVE, new_first, (ULONG)size);
+        st = write_cluster(scan.FoundCluster, cbuf);
+        if (!NT_SUCCESS(st)) {
+            if (new_first >= 2U) fat32_free_chain_nofault(new_first);
+            ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+            return st;
+        }
+    } else {
+        if (!scan.HasFreeRun) {
+            st = fat32_extend_dir(scan.LastCluster, cbuf, &ext_dir_cluster);
+            if (!NT_SUCCESS(st)) {
+                if (new_first >= 2U) fat32_free_chain_nofault(new_first);
+                ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+                return st;
+            }
+        }
+        uint8_t slot_buf[FAT32_MAX_LFN_SLOTS][32];
+        ULONG lfn_cnt = 0U;
+        fat32_build_lfn_entries(leaf, leaf_len, name83, slot_buf, &lfn_cnt);
+        init_dir_entry((FAT32_DIR_ENTRY *)slot_buf[lfn_cnt], name83, FAT_ATTR_ARCHIVE, new_first, (ULONG)size);
+
+        st = fat32_write_dir_slot_run(dir_head, scan.FreeRunStartAbsIdx, slot_buf, lfn_cnt + 1U, cbuf);
+        if (!NT_SUCCESS(st)) {
+            if (ext_dir_cluster >= 2U) fat32_unlink_dir_ext_nofault(scan.LastCluster, ext_dir_cluster);
+            if (new_first >= 2U) fat32_free_chain_nofault(new_first);
+            ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+            return st;
+        }
+    }
+
+    if (scan.Found && old_first_cluster >= 2U) {
+        fat32_free_chain_nofault(old_first_cluster);
+    }
+
+    st = fat32_update_fsinfo();
+    ExFreePoolWithTag(cbuf, FAT_POOL_TAG);
+    return st;
 }
