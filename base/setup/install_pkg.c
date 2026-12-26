@@ -113,7 +113,7 @@ void ApexInstallSha256Final(APEX_INSTALL_SHA256_CTX *ctx, uint8_t out_digest[32]
 }
 
 void ApexInstallSha256FormatHex(const uint8_t digest[32], char out_hex[65]) {
-    static const char hex[16] = "0123456789abcdef";
+    static const char hex[17] = "0123456789abcdef";
     if (!digest || !out_hex) return;
     for (uint32_t i = 0U; i < 32U; ++i) {
         out_hex[i * 2U]      = hex[(digest[i] >> 4) & 0x0FU];

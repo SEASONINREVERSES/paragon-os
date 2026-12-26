@@ -21,6 +21,7 @@ typedef struct _APEX_AHCI_DISK_SUMMARY {
 } APEX_AHCI_DISK_SUMMARY;
 
 NTSTATUS AhciDriverEntry(void);
+void     AhciRegisterOpticalDevices(void);
 BOOLEAN  AhciIsControllerPresent(void);
 uint32_t AhciGetDiskCount(void);
 NTSTATUS AhciGetDiskSummary(uint32_t index, APEX_AHCI_DISK_SUMMARY *out_sum);

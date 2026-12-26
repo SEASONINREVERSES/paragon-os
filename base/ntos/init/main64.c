@@ -2514,6 +2514,7 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
     SysmonInitialize();
     CsprngInitialize();
     (void)AtapiDriverEntry();
+    AhciRegisterOpticalDevices();
     (void)Iso9660MountBootMedia();
     (void)ApexVolRescanAll();
     Win32kInitialize();

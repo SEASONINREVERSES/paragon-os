@@ -752,8 +752,8 @@ static BOOLEAN ahci_init_port(uint32_t port_idx) {
         d->BlkDev.FaultEnabled    = FALSE;
         d->BlkDev.FailAfterWrites = 0U;
 
-        (void)ApexBlkRegisterDisk(d->Name, d->Model, APEX_BLK_BUS_AHCI, TRUE, &d->BlkDev, NULL);
-
+        /* Registration into apex_blk deferred to AhciRegisterOpticalDevices()
+         * so fixed disks (ATA/AHCI/NVMe/VirtIO-SCSI) keep deterministic low disk IDs. */
         HalDisplayString("[AHCI] port=");
         HalPrintDec(port_idx);
         HalDisplayString(" dev=");
@@ -947,6 +947,15 @@ NTSTATUS AhciDriverEntry(void) {
     return (g_AhciDiskCount > 0U) ? STATUS_SUCCESS : STATUS_OBJECT_NAME_NOT_FOUND;
 }
 
+void AhciRegisterOpticalDevices(void) {
+    for (uint32_t i = 0U; i < g_AhciDiskCount; ++i) {
+        AHCI_DISK_STATE *d = &g_AhciDisks[i];
+        if (d->Present && d->IsAtapi) {
+            (void)ApexBlkRegisterDisk(d->Name, d->Model, APEX_BLK_BUS_AHCI, TRUE, &d->BlkDev, NULL);
+        }
+    }
+}
+
 BOOLEAN AhciIsControllerPresent(void) {
     return g_AhciPresent;
 }
@@ -995,6 +1004,7 @@ void AhciDumpInfo(void) {
 
 #else /* APEX_HOST_BUILD */
 NTSTATUS AhciDriverEntry(void) { return STATUS_OBJECT_NAME_NOT_FOUND; }
+void     AhciRegisterOpticalDevices(void) {}
 BOOLEAN  AhciIsControllerPresent(void) { return FALSE; }
 uint32_t AhciGetDiskCount(void) { return 0U; }
 NTSTATUS AhciGetDiskSummary(uint32_t index, APEX_AHCI_DISK_SUMMARY *out_sum) {
