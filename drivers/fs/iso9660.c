@@ -114,7 +114,7 @@ static void iso_clean_name(const uint8_t *raw, uint8_t raw_len, char *out, SIZE_
     out[n] = '\0';
 }
 
-#ifndef APEX_HOST_BUILD
+#if !defined(APEX_HOST_BUILD) && defined(__x86_64__)
 typedef struct _ISO_BLK_READ_CTX {
     uint32_t DiskId;
     uint32_t SectorSize;
@@ -133,6 +133,9 @@ static NTSTATUS iso_blk_read_cb(void *ctx, uint32_t lba, void *buf2048) {
     }
     return STATUS_NOT_SUPPORTED;
 }
+#endif
+
+#ifndef APEX_HOST_BUILD
 static NTSTATUS iso_atapi_read_cb(void *ctx, uint32_t lba, void *buf2048) {
     (void)ctx;
     return AtapiReadSector2048(lba, buf2048);
@@ -194,6 +197,7 @@ NTSTATUS Iso9660MountAtapi(void) {
 #else
     if (!AtapiIsPresent()) return STATUS_NO_SUCH_DEVICE;
     NTSTATUS st = Iso9660Mount(iso_atapi_read_cb, NULL);
+#ifdef __x86_64__
     if (NT_SUCCESS(st)) {
         int32_t did = ApexBlkFindByName("atapi0");
         if (did >= 0) {
@@ -206,6 +210,7 @@ NTSTATUS Iso9660MountAtapi(void) {
             g_IsoVol.SourceDevName[6] = '\0';
         }
     }
+#endif
     return st;
 #endif
 }
@@ -213,6 +218,8 @@ NTSTATUS Iso9660MountAtapi(void) {
 NTSTATUS Iso9660MountBootMedia(void) {
 #ifdef APEX_HOST_BUILD
     return STATUS_NOT_SUPPORTED;
+#elif !defined(__x86_64__)
+    return Iso9660MountAtapi();
 #else
     /* Deterministic cross-chipset installer media probe order (WO-M68.1):
      * 1. IDE ATAPI -> 2. AHCI SATAPI -> 3. VirtIO-SCSI CD -> 4. USB MSC */
