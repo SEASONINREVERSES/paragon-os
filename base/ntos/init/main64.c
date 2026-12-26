@@ -36,6 +36,7 @@
 #include "apex_csprng.h"
 #include "apex_atapi.h"
 #include "apex_iso9660.h"
+#include "apex_install_pkg.h"
 #include "apex_blk.h"
 #include "apex_ahci.h"
 #include "apex_pcie.h"
@@ -63,7 +64,8 @@ extern uint64_t Mm64CreateAddressSpace(void);
 typedef enum _APEX_BOOT_MODE64 {
     APEX_BOOT_TEST    = 0,
     APEX_BOOT_RELEASE = 1,
-    APEX_BOOT_DIAG    = 2
+    APEX_BOOT_DIAG    = 2,
+    APEX_BOOT_INSTALL = 3
 } APEX_BOOT_MODE64;
 
 static APEX_BOOT_MODE64 g_BootMode64 = APEX_BOOT_TEST;
@@ -181,6 +183,8 @@ static void parse_multiboot_cmdline64(uint64_t multiboot_magic, uint64_t mbi_phy
     }
     if (cmdline_has_token(g_BootCmdline64, "apex_mode=release")) {
         g_BootMode64 = APEX_BOOT_RELEASE;
+    } else if (cmdline_has_token(g_BootCmdline64, "apex_mode=install")) {
+        g_BootMode64 = APEX_BOOT_INSTALL;
     } else if (cmdline_has_token(g_BootCmdline64, "apex_mode=diag")) {
         g_BootMode64 = APEX_BOOT_DIAG;
         Pe64DbgSetLoadTelemetry(TRUE);
@@ -191,8 +195,98 @@ static void parse_multiboot_cmdline64(uint64_t multiboot_magic, uint64_t mbi_phy
 
 static PCSTR boot_mode_name64(APEX_BOOT_MODE64 m) {
     if (m == APEX_BOOT_RELEASE) return "release";
+    if (m == APEX_BOOT_INSTALL) return "install";
     if (m == APEX_BOOT_DIAG)    return "diag";
     return "test";
+}
+
+static APEX_INSTALL_MANIFEST g_InstallManifest64;
+static uint8_t               g_InstallVerifyScratch64[16384];
+
+static NTSTATUS install_pkg_iso_read_cb(void *ctx, uint64_t offset, void *buf, uint32_t len, uint32_t *out_read) {
+    PCSTR pkg_path = (PCSTR)ctx;
+    if (offset > 0xFFFFFFFFULL) return STATUS_INVALID_PARAMETER;
+    return Iso9660ReadFileRange(pkg_path, (uint32_t)offset, buf, len, out_read);
+}
+
+static void run_install_media_verify64(void) {
+    BOOLEAN is_uefi = (g_Mb2Info64.Valid && g_Mb2Info64.HasEfi64) ? TRUE : FALSE;
+    const ISO9660_VOLUME_INFO *vol = Iso9660GetVolumeInfo();
+    BOOLEAN mounted = Iso9660IsMounted();
+    BOOLEAN is_install_media = FALSE;
+    BOOLEAN ro_guard_ok = FALSE;
+
+    if (mounted && vol && vol->SourceDiskId != ISO9660_INVALID_DISK_ID) {
+        is_install_media = ApexBlkIsInstallMedia(vol->SourceDiskId);
+        uint8_t dummy[512];
+        for (uint32_t i = 0U; i < sizeof(dummy); ++i) dummy[i] = 0U;
+        NTSTATUS wst = ApexBlkWriteSectors(vol->SourceDiskId, 0ULL, 1U, dummy);
+        ro_guard_ok = (wst == STATUS_ACCESS_DENIED) ? TRUE : FALSE;
+    }
+
+    Hal64Puts("[M68_1_INSTALL_MEDIA] MODE=install firmware=");
+    Hal64Puts(is_uefi ? "uefi" : "bios");
+    Hal64Puts(" mounted=");
+    Hal64PutChar(mounted ? '1' : '0');
+    Hal64Puts(" dev=");
+    Hal64Puts((mounted && vol && vol->SourceDevName[0]) ? vol->SourceDevName : "none");
+    Hal64Puts(" bus=");
+    Hal64Puts((mounted && vol) ? ApexBlkBusName(vol->SourceBusType) : "none");
+    Hal64Puts(" install_media=");
+    Hal64PutChar(is_install_media ? '1' : '0');
+    Hal64Puts(" ro_guard=");
+    Hal64Puts(ro_guard_ok ? "PASS" : "FAIL");
+    Hal64Puts("\n");
+
+    if (!mounted) {
+        Hal64Puts("[M68_1_INSTALL_MEDIA] MANIFEST_FAIL reason=no_iso9660_media\n");
+        return;
+    }
+
+    uint8_t *man_buf = NULL;
+    SIZE_T man_sz = 0U;
+    NTSTATUS st = Iso9660ReadWholeFile("\\INSTALL\\INSTALL.MAN", &man_buf, &man_sz);
+    if (!NT_SUCCESS(st) || !man_buf || man_sz == 0U) {
+        Hal64Puts("[M68_1_INSTALL_MEDIA] MANIFEST_FAIL reason=missing_install_man status=");
+        Hal64PrintHex((uint64_t)(uint32_t)st);
+        Hal64Puts("\n");
+        if (man_buf) ExFreePoolWithTag(man_buf, FAT_POOL_TAG);
+        return;
+    }
+
+    st = ApexInstallManifestParse((const char *)man_buf, man_sz, &g_InstallManifest64);
+    ExFreePoolWithTag(man_buf, FAT_POOL_TAG);
+    if (!NT_SUCCESS(st)) {
+        Hal64Puts("[M68_1_INSTALL_MEDIA] MANIFEST_FAIL reason=parse_error status=");
+        Hal64PrintHex((uint64_t)(uint32_t)st);
+        Hal64Puts("\n");
+        return;
+    }
+
+    uint32_t verified = 0U;
+    st = ApexInstallPkgVerifyAll(install_pkg_iso_read_cb,
+                                 (void *)"\\INSTALL\\PARAGON.PKG",
+                                 &g_InstallManifest64,
+                                 g_InstallVerifyScratch64,
+                                 (uint32_t)sizeof(g_InstallVerifyScratch64),
+                                 &verified);
+    if (!NT_SUCCESS(st)) {
+        Hal64Puts("[M68_1_INSTALL_MEDIA] MANIFEST_FAIL reason=pkg_verify_failed verified=");
+        Hal64PrintDec(verified);
+        Hal64Puts(" status=");
+        Hal64PrintHex((uint64_t)(uint32_t)st);
+        Hal64Puts("\n");
+        return;
+    }
+
+    Hal64Puts("[M68_1_INSTALL_MEDIA] MANIFEST_OK entries=");
+    Hal64PrintDec(g_InstallManifest64.EntryCount);
+    Hal64Puts(" pkg_bytes=");
+    Hal64PrintDec((ULONG)(g_InstallManifest64.PackageBytes & 0xFFFFFFFFULL));
+    Hal64Puts(" verified=");
+    Hal64PrintDec(verified);
+    Hal64Puts(" status=PASS\n");
+    Hal64Puts("[M68_1_INSTALL_MEDIA] VERIFY_COMPLETE\n");
 }
 
 static ULONG verify_release_runtime_files64(void) {
@@ -2369,6 +2463,9 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
             NTSTATUS exit_st = STATUS_UNSUCCESSFUL;
             Ps64RunNativePeImage(g_NativePe64Image, sizeof(g_NativePe64Image), "native_hello64.exe", &exit_st);
         }
+    } else if (g_BootMode64 == APEX_BOOT_INSTALL) {
+        /* Installer boot does not require a pre-installed C:\ disk. */
+        Hal64InitPicAndPit(200U);
     } else {
         /* Non-destructive boot: mount hive and verify required runtime files read-only. */
         if (disk_ok) {
@@ -2416,7 +2513,9 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
     ClipInit();
     SysmonInitialize();
     CsprngInitialize();
-    if (NT_SUCCESS(AtapiDriverEntry())) { (void)Iso9660MountAtapi(); }
+    (void)AtapiDriverEntry();
+    AhciRegisterOpticalDevices();
+    (void)Iso9660MountBootMedia();
     (void)ApexVolRescanAll();
     Win32kInitialize();
     Win32SubsysInitialize();
@@ -2435,6 +2534,14 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
             }
         }
         Hal64Puts("[RELEASE64] SERIAL_FALLBACK_READY\n");
+        run_prompt64();
+    } else if (g_BootMode64 == APEX_BOOT_INSTALL) {
+        ShellSetReleaseMode(TRUE);
+        if (VideoGetModeInfo()->HardwareBacked) {
+            Win32kShowSplashScreen();
+        }
+        run_install_media_verify64();
+        Hal64Puts("[INSTALL64] INSTALLER_BOOT_READY version=" APEX_VERSION_STRING "\n");
         run_prompt64();
     } else if (g_BootMode64 == APEX_BOOT_DIAG) {
         ShellSetReleaseMode(TRUE);

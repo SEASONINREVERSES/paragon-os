@@ -19,6 +19,7 @@
 #ifndef STATUS_UNRECOGNIZED_VOLUME
 #define STATUS_UNRECOGNIZED_VOLUME   ((NTSTATUS)0xC000014FL)
 #endif
+#include "apex_blk.h"
 #ifndef APEX_HOST_BUILD
 #include "apex_atapi.h"
 #include "apex_ke.h"
@@ -113,6 +114,27 @@ static void iso_clean_name(const uint8_t *raw, uint8_t raw_len, char *out, SIZE_
     out[n] = '\0';
 }
 
+#if !defined(APEX_HOST_BUILD) && defined(__x86_64__)
+typedef struct _ISO_BLK_READ_CTX {
+    uint32_t DiskId;
+    uint32_t SectorSize;
+} ISO_BLK_READ_CTX;
+
+static ISO_BLK_READ_CTX g_IsoBlkCtx = { ISO9660_INVALID_DISK_ID, 2048U };
+
+static NTSTATUS iso_blk_read_cb(void *ctx, uint32_t lba, void *buf2048) {
+    ISO_BLK_READ_CTX *bc = (ISO_BLK_READ_CTX *)ctx;
+    if (!bc || !buf2048) return STATUS_INVALID_PARAMETER;
+    if (bc->SectorSize == ISO9660_SECTOR_SIZE) {
+        return ApexBlkReadSectors(bc->DiskId, (uint64_t)lba, 1U, buf2048);
+    }
+    if (bc->SectorSize == 512U) {
+        return ApexBlkReadSectors(bc->DiskId, (uint64_t)lba * 4ULL, 4U, buf2048);
+    }
+    return STATUS_NOT_SUPPORTED;
+}
+#endif
+
 #ifndef APEX_HOST_BUILD
 static NTSTATUS iso_atapi_read_cb(void *ctx, uint32_t lba, void *buf2048) {
     (void)ctx;
@@ -123,6 +145,9 @@ static NTSTATUS iso_atapi_read_cb(void *ctx, uint32_t lba, void *buf2048) {
 NTSTATUS Iso9660Mount(ISO9660_READ_BLOCK_FN read_fn, void *ctx) {
     if (!read_fn) return STATUS_INVALID_PARAMETER;
     g_IsoVol.Mounted = FALSE;
+    g_IsoVol.SourceDiskId = ISO9660_INVALID_DISK_ID;
+    g_IsoVol.SourceBusType = APEX_BLK_BUS_UNKNOWN;
+    g_IsoVol.SourceDevName[0] = '\0';
     g_IsoReadFn = read_fn;
     g_IsoCtx = ctx;
 
@@ -171,7 +196,84 @@ NTSTATUS Iso9660MountAtapi(void) {
     return STATUS_NOT_SUPPORTED;
 #else
     if (!AtapiIsPresent()) return STATUS_NO_SUCH_DEVICE;
-    return Iso9660Mount(iso_atapi_read_cb, NULL);
+    NTSTATUS st = Iso9660Mount(iso_atapi_read_cb, NULL);
+#ifdef __x86_64__
+    if (NT_SUCCESS(st)) {
+        int32_t did = ApexBlkFindByName("atapi0");
+        if (did >= 0) {
+            (void)ApexBlkMarkInstallMedia((uint32_t)did);
+            g_IsoVol.SourceDiskId = (uint32_t)did;
+            g_IsoVol.SourceBusType = APEX_BLK_BUS_ATAPI;
+            g_IsoVol.SourceDevName[0] = 'a'; g_IsoVol.SourceDevName[1] = 't';
+            g_IsoVol.SourceDevName[2] = 'a'; g_IsoVol.SourceDevName[3] = 'p';
+            g_IsoVol.SourceDevName[4] = 'i'; g_IsoVol.SourceDevName[5] = '0';
+            g_IsoVol.SourceDevName[6] = '\0';
+        }
+    }
+#endif
+    return st;
+#endif
+}
+
+NTSTATUS Iso9660MountBootMedia(void) {
+#ifdef APEX_HOST_BUILD
+    return STATUS_NOT_SUPPORTED;
+#elif !defined(__x86_64__)
+    return Iso9660MountAtapi();
+#else
+    /* Deterministic cross-chipset installer media probe order (WO-M68.1):
+     * 1. IDE ATAPI -> 2. AHCI SATAPI -> 3. VirtIO-SCSI CD -> 4. USB MSC */
+    static const uint32_t bus_order[4] = {
+        APEX_BLK_BUS_ATAPI,
+        APEX_BLK_BUS_AHCI,
+        APEX_BLK_BUS_VIRTIO_SCSI,
+        APEX_BLK_BUS_USB_MSC
+    };
+
+    uint32_t dcnt = ApexBlkGetDiskCount();
+    for (uint32_t b = 0U; b < 4U; ++b) {
+        uint32_t want_bus = bus_order[b];
+        for (uint32_t d = 0U; d < dcnt; ++d) {
+            APEX_BLK_DISK_INFO info;
+            if (!NT_SUCCESS(ApexBlkGetDiskInfo(d, &info))) continue;
+            if (info.BusType != want_bus) continue;
+
+            /* On AHCI and VirtIO-SCSI, only probe optical / read-only devices */
+            if (want_bus == APEX_BLK_BUS_AHCI || want_bus == APEX_BLK_BUS_VIRTIO_SCSI) {
+                if (info.SectorSize != ISO9660_SECTOR_SIZE &&
+                    (info.Flags & APEX_BLK_FLAG_READONLY) == 0U) {
+                    continue;
+                }
+            }
+            if (info.SectorSize != ISO9660_SECTOR_SIZE && info.SectorSize != 512U) {
+                continue;
+            }
+
+            g_IsoBlkCtx.DiskId = d;
+            g_IsoBlkCtx.SectorSize = info.SectorSize;
+            NTSTATUS st = Iso9660Mount(iso_blk_read_cb, &g_IsoBlkCtx);
+            if (NT_SUCCESS(st)) {
+                (void)ApexBlkMarkInstallMedia(d);
+                g_IsoVol.SourceDiskId = d;
+                g_IsoVol.SourceBusType = info.BusType;
+                for (SIZE_T i = 0U; i < sizeof(g_IsoVol.SourceDevName); ++i) {
+                    g_IsoVol.SourceDevName[i] = info.Name[i];
+                    if (info.Name[i] == '\0') break;
+                }
+                g_IsoVol.SourceDevName[sizeof(g_IsoVol.SourceDevName) - 1U] = '\0';
+#ifndef APEX_HOST_BUILD
+                HalDisplayString("[ISO9660] BootMedia dev=");
+                HalDisplayString(g_IsoVol.SourceDevName);
+                HalDisplayString(" bus=");
+                HalDisplayString(ApexBlkBusName(info.BusType));
+                HalDisplayString(" flags=INSTALL_MEDIA|RO\n");
+#endif
+                return STATUS_SUCCESS;
+            }
+        }
+    }
+
+    return Iso9660MountAtapi();
 #endif
 }
 
@@ -378,5 +480,51 @@ NTSTATUS Iso9660ReadWholeFile(PCSTR path, uint8_t **out_buf, SIZE_T *out_size) {
 
     *out_buf = buf;
     *out_size = (SIZE_T)node.DataLen;
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS Iso9660StatFile(PCSTR path, uint32_t *out_extent_lba, uint32_t *out_size, BOOLEAN *out_is_dir) {
+    ISO_NODE node;
+    NTSTATUS st = iso_resolve_path(path, &node);
+    if (!NT_SUCCESS(st)) return st;
+    if (out_extent_lba) *out_extent_lba = node.ExtentLba;
+    if (out_size)       *out_size       = node.DataLen;
+    if (out_is_dir)     *out_is_dir     = (node.Flags & 0x02U) ? TRUE : FALSE;
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS Iso9660ReadFileRange(PCSTR path, uint32_t offset, void *buf, uint32_t len, uint32_t *out_read) {
+    if (out_read) *out_read = 0U;
+    if (!path || (!buf && len > 0U)) return STATUS_INVALID_PARAMETER;
+
+    ISO_NODE node;
+    NTSTATUS st = iso_resolve_path(path, &node);
+    if (!NT_SUCCESS(st)) return st;
+    if (node.Flags & 0x02U) return STATUS_FILE_IS_A_DIRECTORY;
+    if (offset >= node.DataLen || len == 0U) return STATUS_SUCCESS;
+
+    uint32_t avail = node.DataLen - offset;
+    uint32_t to_read = (len < avail) ? len : avail;
+    uint8_t sec[ISO9660_SECTOR_SIZE];
+    uint8_t *dst = (uint8_t *)buf;
+    uint32_t done = 0U;
+
+    while (done < to_read) {
+        uint32_t cur_off = offset + done;
+        uint32_t sec_idx = cur_off / ISO9660_SECTOR_SIZE;
+        uint32_t in_sec  = cur_off % ISO9660_SECTOR_SIZE;
+        uint32_t chunk   = ISO9660_SECTOR_SIZE - in_sec;
+        if (chunk > (to_read - done)) chunk = to_read - done;
+
+        st = g_IsoReadFn(g_IsoCtx, node.ExtentLba + sec_idx, sec);
+        if (!NT_SUCCESS(st)) return st;
+
+        for (uint32_t i = 0U; i < chunk; ++i) {
+            dst[done + i] = sec[in_sec + i];
+        }
+        done += chunk;
+    }
+
+    if (out_read) *out_read = done;
     return STATUS_SUCCESS;
 }

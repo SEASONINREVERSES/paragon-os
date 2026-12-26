@@ -6,6 +6,7 @@
 #include "apex_types.h"
 #include "apex_ahci.h"
 #include "apex_blk.h"
+#include "apex_scsi.h"
 
 #ifndef APEX_HOST_BUILD
 #include "apex_hal.h"
@@ -55,6 +56,9 @@
 #define AHCI_PXCMD_FRE     (1U << 4)
 #define AHCI_PXCMD_FR      (1U << 14)
 #define AHCI_PXCMD_CR      (1U << 15)
+#define AHCI_PXCMD_ATAPI   (1U << 24)
+
+#define AHCI_CMDH_ATAPI    (1U << 5)
 
 #define AHCI_PXIS_TFES     (1U << 30)
 
@@ -66,10 +70,12 @@
 #define AHCI_SIG_ATAPI     0xEB140101U
 
 /* ATA Commands (48-bit DMA EXT + IDENTIFY + FLUSH EXT) */
-#define ATA_CMD_IDENTIFY       0xECU
-#define ATA_CMD_READ_DMA_EXT   0x25U
-#define ATA_CMD_WRITE_DMA_EXT  0x35U
-#define ATA_CMD_FLUSH_EXT      0xEAU
+#define ATA_CMD_IDENTIFY        0xECU
+#define ATA_CMD_IDENTIFY_PACKET 0xA1U
+#define ATA_CMD_PACKET          0xA0U
+#define ATA_CMD_READ_DMA_EXT    0x25U
+#define ATA_CMD_WRITE_DMA_EXT   0x35U
+#define ATA_CMD_FLUSH_EXT       0xEAU
 
 /* FIS Types */
 #define FIS_TYPE_REG_H2D   0x27U
@@ -123,6 +129,7 @@ typedef struct __attribute__((packed)) _AHCI_CMD_TABLE {
 
 typedef struct _AHCI_DISK_STATE {
     BOOLEAN          Present;
+    BOOLEAN          IsAtapi;
     uint32_t         PortIndex;
     uint32_t         DiskIndex;
     uint64_t         SectorCount;
@@ -152,6 +159,8 @@ static uint8_t           g_AhciPciDev    = 0U;
 static uint8_t           g_AhciPciFunc   = 0U;
 static uint32_t          g_AhciVersion   = 0U;
 static uint32_t          g_AhciDiskCount = 0U;
+static uint32_t          g_AhciAtaCount  = 0U;
+static uint32_t          g_AhciCdCount   = 0U;
 static AHCI_DISK_STATE   g_AhciDisks[APEX_AHCI_MAX_DISKS];
 
 static void ahci_zero(void *dst, SIZE_T n) {
@@ -294,6 +303,110 @@ static NTSTATUS ahci_issue_cmd(AHCI_DISK_STATE *d,
     }
 
     return STATUS_UNSUCCESSFUL;
+}
+
+static NTSTATUS ahci_issue_atapi_packet(AHCI_DISK_STATE *d,
+                                        const uint8_t cdb[12],
+                                        uint32_t byte_len) {
+    if (!d || !d->PortRegs || !d->MetaVa || !cdb) return STATUS_INVALID_PARAMETER;
+    if (byte_len > AHCI_BOUNCE_BYTES) return STATUS_INVALID_PARAMETER;
+    volatile uint8_t *port = d->PortRegs;
+
+    for (uint32_t spin = 0U; spin < 200000U; ++spin) {
+        uint32_t tfd = ahci_rd32(port, AHCI_PX_TFD);
+        uint32_t ci  = ahci_rd32(port, AHCI_PX_CI);
+        if ((tfd & (AHCI_PXTFD_BSY | AHCI_PXTFD_DRQ)) == 0U && (ci & 1U) == 0U) {
+            break;
+        }
+        if (spin == 199999U) return STATUS_UNSUCCESSFUL;
+        __asm__ __volatile__("pause");
+    }
+
+    ahci_wr32(port, AHCI_PX_IS, 0xFFFFFFFFU);
+
+    AHCI_CMD_HEADER *hdr = (AHCI_CMD_HEADER *)(d->MetaVa + 0x000U);
+    AHCI_CMD_TABLE  *tbl = (AHCI_CMD_TABLE  *)(d->MetaVa + 0x800U);
+    uint64_t tbl_phys    = d->MetaPhys + 0x800ULL;
+
+    ahci_zero(hdr, sizeof(*hdr));
+    ahci_zero(tbl, sizeof(*tbl));
+
+    hdr->Flags = (uint16_t)(sizeof(AHCI_FIS_REG_H2D) / 4U) | AHCI_CMDH_ATAPI;
+    hdr->Prdtl = (byte_len > 0U) ? 1U : 0U;
+    hdr->Prdbc = 0U;
+    hdr->Ctba  = (uint32_t)(tbl_phys & 0xFFFFFFFFULL);
+    hdr->Ctbau = (uint32_t)(tbl_phys >> 32);
+
+    AHCI_FIS_REG_H2D *fis = (AHCI_FIS_REG_H2D *)tbl->Cfis;
+    fis->FisType   = FIS_TYPE_REG_H2D;
+    fis->PmPortC   = 0x80U;
+    fis->Command   = ATA_CMD_PACKET;
+    fis->FeatureLo = (byte_len > 0U) ? 0x01U : 0x00U; /* DMA transfer for data-in */
+    fis->Lba1      = (uint8_t)(byte_len & 0xFFU);
+    fis->Lba2      = (uint8_t)((byte_len >> 8) & 0xFFU);
+
+    ahci_copy(tbl->Acmd, cdb, 12U);
+
+    if (byte_len > 0U) {
+        tbl->Prdt[0].Dba      = (uint32_t)(d->BouncePhys & 0xFFFFFFFFULL);
+        tbl->Prdt[0].Dbau     = (uint32_t)(d->BouncePhys >> 32);
+        tbl->Prdt[0].Reserved = 0U;
+        tbl->Prdt[0].Dbc      = (byte_len - 1U);
+    }
+
+    __asm__ __volatile__("mfence" ::: "memory");
+    ahci_wr32(port, AHCI_PX_CI, 1U);
+
+    for (uint32_t spin = 0U; spin < 2000000U; ++spin) {
+        uint32_t ci = ahci_rd32(port, AHCI_PX_CI);
+        uint32_t is = ahci_rd32(port, AHCI_PX_IS);
+        if ((is & AHCI_PXIS_TFES) != 0U) {
+            ahci_wr32(port, AHCI_PX_IS, is);
+            return STATUS_UNSUCCESSFUL;
+        }
+        if ((ci & 1U) == 0U) {
+            uint32_t tfd = ahci_rd32(port, AHCI_PX_TFD);
+            ahci_wr32(port, AHCI_PX_IS, is);
+            if ((tfd & AHCI_PXTFD_ERR) != 0U) {
+                return STATUS_UNSUCCESSFUL;
+            }
+            return STATUS_SUCCESS;
+        }
+        __asm__ __volatile__("pause");
+    }
+
+    return STATUS_UNSUCCESSFUL;
+}
+
+static NTSTATUS ahci_atapi_read_sectors_internal(AHCI_DISK_STATE *d, uint64_t lba, uint32_t count, void *buf) {
+    if (!d || !d->Present || !d->IsAtapi || !buf) return STATUS_INVALID_PARAMETER;
+    if (count == 0U) return STATUS_SUCCESS;
+    if (lba > 0xFFFFFFFFULL || count > d->SectorCount || lba > d->SectorCount - count) {
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    uint32_t max_chunk = AHCI_BOUNCE_BYTES / 2048U; /* 8 optical sectors = 16 KiB */
+    uint8_t *dst = (uint8_t *)buf;
+    uint32_t done = 0U;
+    while (done < count) {
+        uint32_t chunk = count - done;
+        if (chunk > max_chunk) chunk = max_chunk;
+        uint32_t bytes = chunk * 2048U;
+        uint8_t cdb[12];
+        ScsiBuildRead12(cdb, (uint32_t)(lba + done), chunk);
+        NTSTATUS st = ahci_issue_atapi_packet(d, cdb, bytes);
+        if (!NT_SUCCESS(st)) return st;
+        ahci_copy(dst + (SIZE_T)done * 2048U, d->BounceVa, bytes);
+        done += chunk;
+    }
+    return STATUS_SUCCESS;
+}
+
+static NTSTATUS ahci_atapi_blk_read(APEX_BLOCK_DEV *dev, uint64_t lba, uint32_t count, void *buf) {
+    if (!dev || !dev->Context) return STATUS_INVALID_PARAMETER;
+    NTSTATUS st = ahci_atapi_read_sectors_internal((AHCI_DISK_STATE *)dev->Context, lba, count, buf);
+    if (NT_SUCCESS(st)) dev->ReadOps += count;
+    return st;
 }
 
 static NTSTATUS ahci_read_sectors_internal(AHCI_DISK_STATE *d, uint64_t lba, uint32_t count, void *buf) {
@@ -520,7 +633,8 @@ static BOOLEAN ahci_init_port(uint32_t port_idx) {
     }
 
     uint32_t sig = ahci_rd32(port, AHCI_PX_SIG);
-    if (sig != AHCI_SIG_ATA) {
+    BOOLEAN is_atapi = (sig == AHCI_SIG_ATAPI) ? TRUE : FALSE;
+    if (sig != AHCI_SIG_ATA && !is_atapi) {
         return FALSE;
     }
 
@@ -554,21 +668,110 @@ static BOOLEAN ahci_init_port(uint32_t port_idx) {
     ahci_wr32(port, AHCI_PX_SERR, 0xFFFFFFFFU);
     ahci_wr32(port, AHCI_PX_IS,   0xFFFFFFFFU);
     ahci_wr32(port, AHCI_PX_IE,   0U);
+    if (is_atapi) {
+        uint32_t pxcmd = ahci_rd32(port, AHCI_PX_CMD);
+        ahci_wr32(port, AHCI_PX_CMD, pxcmd | AHCI_PXCMD_ATAPI);
+    }
 
     ahci_start_port(port);
 
     AHCI_DISK_STATE *d = &g_AhciDisks[g_AhciDiskCount];
     ahci_zero(d, sizeof(*d));
+    d->IsAtapi    = is_atapi;
     d->PortIndex  = port_idx;
     d->DiskIndex  = g_AhciDiskCount;
-    d->SectorSize = 512U;
+    d->SectorSize = is_atapi ? 2048U : 512U;
     d->PortRegs   = port;
     d->MetaVa     = meta_va;
     d->MetaPhys   = meta_phys;
     d->BounceVa   = bounce_va;
     d->BouncePhys = bounce_phys;
 
-    /* Issue IDENTIFY DEVICE (0xEC) */
+    if (is_atapi) {
+        NTSTATUS st = ahci_issue_cmd(d, ATA_CMD_IDENTIFY_PACKET, 0ULL, 0U, 512U, FALSE);
+        if (NT_SUCCESS(st)) {
+            const uint16_t *id = (const uint16_t *)bounce_va;
+            for (uint32_t i = 0U; i < 20U; ++i) {
+                d->Model[i * 2U]      = (char)(id[27U + i] >> 8);
+                d->Model[i * 2U + 1U] = (char)(id[27U + i] & 0xFFU);
+            }
+            d->Model[40] = '\0';
+            for (int i = 39; i >= 0; --i) {
+                if (d->Model[i] == ' ' || d->Model[i] == '\0') d->Model[i] = '\0';
+                else break;
+            }
+        }
+        if (d->Model[0] == '\0') {
+            const char *fb = "AHCI SATAPI CD-ROM";
+            for (uint32_t i = 0U; fb[i]; ++i) d->Model[i] = fb[i];
+        }
+
+        /* Clear initial UNIT ATTENTION via TEST UNIT READY */
+        uint8_t tur_cdb[12];
+        ahci_zero(tur_cdb, sizeof(tur_cdb));
+        ScsiBuildTestUnitReady(tur_cdb);
+        for (uint32_t r = 0U; r < 4U; ++r) {
+            if (NT_SUCCESS(ahci_issue_atapi_packet(d, tur_cdb, 0U))) break;
+        }
+
+        /* Query optical media capacity via READ CAPACITY(10) */
+        uint64_t sectors = 0x100000ULL;
+        uint32_t sec_sz  = 2048U;
+        BOOLEAN overflow = FALSE;
+        uint8_t cap_cdb[12];
+        ahci_zero(cap_cdb, sizeof(cap_cdb));
+        ScsiBuildReadCapacity10(cap_cdb);
+        if (NT_SUCCESS(ahci_issue_atapi_packet(d, cap_cdb, 8U))) {
+            uint64_t cap_sec = 0ULL;
+            uint32_t cap_bsz = 0U;
+            if (ScsiParseReadCapacity10(d->BounceVa, &cap_sec, &cap_bsz, &overflow) &&
+                cap_sec > 0ULL && cap_bsz == 2048U) {
+                sectors = cap_sec;
+                sec_sz  = cap_bsz;
+            }
+        }
+
+        d->Name[0] = 'a'; d->Name[1] = 'h'; d->Name[2] = 'c'; d->Name[3] = 'i';
+        d->Name[4] = '_'; d->Name[5] = 'c'; d->Name[6] = 'd';
+        d->Name[7] = (char)('0' + (g_AhciCdCount % 10U));
+        d->Name[8] = '\0';
+
+        d->SectorCount            = sectors;
+        d->SectorSize             = sec_sz;
+        d->Present                = TRUE;
+        d->BlkDev.SectorCount     = sectors;
+        d->BlkDev.SectorSize      = sec_sz;
+        d->BlkDev.ReadOnly        = TRUE;
+        d->BlkDev.Context         = d;
+        d->BlkDev.ReadSectors     = ahci_atapi_blk_read;
+        d->BlkDev.WriteSectors    = NULL;
+        d->BlkDev.Flush           = NULL;
+        d->BlkDev.ReadOps         = 0ULL;
+        d->BlkDev.WriteOps        = 0ULL;
+        d->BlkDev.FlushOps        = 0ULL;
+        d->BlkDev.FaultEnabled    = FALSE;
+        d->BlkDev.FailAfterWrites = 0U;
+
+        /* Registration into apex_blk deferred to AhciRegisterOpticalDevices()
+         * so fixed disks (ATA/AHCI/NVMe/VirtIO-SCSI) keep deterministic low disk IDs. */
+        HalDisplayString("[AHCI] port=");
+        HalPrintDec(port_idx);
+        HalDisplayString(" dev=");
+        HalDisplayString(d->Name);
+        HalDisplayString(" ATAPI sectors=");
+        HalPrintDec((ULONG)sectors);
+        HalDisplayString(" secsz=");
+        HalPrintDec(sec_sz);
+        HalDisplayString(" model=");
+        HalDisplayString(d->Model);
+        HalDisplayString("\n");
+
+        g_AhciCdCount++;
+        g_AhciDiskCount++;
+        return TRUE;
+    }
+
+    /* Issue IDENTIFY DEVICE (0xEC) for SATA disk */
     NTSTATUS st = ahci_issue_cmd(d, ATA_CMD_IDENTIFY, 0ULL, 0U, 512U, FALSE);
     if (!NT_SUCCESS(st)) {
         HalDisplayString("[AHCI] WARN: IDENTIFY failed on port ");
@@ -605,7 +808,7 @@ static BOOLEAN ahci_init_port(uint32_t port_idx) {
     }
 
     d->Name[0] = 'a'; d->Name[1] = 'h'; d->Name[2] = 'c'; d->Name[3] = 'i';
-    d->Name[4] = (char)('0' + (g_AhciDiskCount % 10U));
+    d->Name[4] = (char)('0' + (g_AhciAtaCount % 10U));
     d->Name[5] = '\0';
 
     d->SectorCount = sectors;
@@ -638,6 +841,7 @@ static BOOLEAN ahci_init_port(uint32_t port_idx) {
     HalDisplayString(d->Model);
     HalDisplayString("\n");
 
+    g_AhciAtaCount++;
     g_AhciDiskCount++;
     return TRUE;
 }
@@ -645,6 +849,8 @@ static BOOLEAN ahci_init_port(uint32_t port_idx) {
 NTSTATUS AhciDriverEntry(void) {
     g_AhciPresent   = FALSE;
     g_AhciDiskCount = 0U;
+    g_AhciAtaCount  = 0U;
+    g_AhciCdCount   = 0U;
     ahci_zero(g_AhciDisks, sizeof(g_AhciDisks));
 
     if (PciGetDeviceCount() == 0U) {
@@ -731,11 +937,23 @@ NTSTATUS AhciDriverEntry(void) {
         }
     }
 
-    if (g_AhciDiskCount > 0U) {
-        ahci_maybe_expose_harddisk0(&g_AhciDisks[0]);
+    for (uint32_t i = 0U; i < g_AhciDiskCount; ++i) {
+        if (g_AhciDisks[i].Present && !g_AhciDisks[i].IsAtapi) {
+            ahci_maybe_expose_harddisk0(&g_AhciDisks[i]);
+            break;
+        }
     }
 
     return (g_AhciDiskCount > 0U) ? STATUS_SUCCESS : STATUS_OBJECT_NAME_NOT_FOUND;
+}
+
+void AhciRegisterOpticalDevices(void) {
+    for (uint32_t i = 0U; i < g_AhciDiskCount; ++i) {
+        AHCI_DISK_STATE *d = &g_AhciDisks[i];
+        if (d->Present && d->IsAtapi) {
+            (void)ApexBlkRegisterDisk(d->Name, d->Model, APEX_BLK_BUS_AHCI, TRUE, &d->BlkDev, NULL);
+        }
+    }
 }
 
 BOOLEAN AhciIsControllerPresent(void) {
@@ -786,6 +1004,7 @@ void AhciDumpInfo(void) {
 
 #else /* APEX_HOST_BUILD */
 NTSTATUS AhciDriverEntry(void) { return STATUS_OBJECT_NAME_NOT_FOUND; }
+void     AhciRegisterOpticalDevices(void) {}
 BOOLEAN  AhciIsControllerPresent(void) { return FALSE; }
 uint32_t AhciGetDiskCount(void) { return 0U; }
 NTSTATUS AhciGetDiskSummary(uint32_t index, APEX_AHCI_DISK_SUMMARY *out_sum) {
