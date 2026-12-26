@@ -453,10 +453,18 @@ static void vscsi_probe_targets(void) {
         dc->SectorCount = sectors;
         dc->ReadOnly    = (inq.PeripheralType == 0x05U) ? TRUE : FALSE;
 
-        dc->Name[0] = 'v'; dc->Name[1] = 's'; dc->Name[2] = 'c';
-        dc->Name[3] = 's'; dc->Name[4] = 'i';
-        dc->Name[5] = (char)('0' + (idx % 10U));
-        dc->Name[6] = '\0';
+        if (inq.PeripheralType == 0x05U) {
+            dc->Name[0] = 'v'; dc->Name[1] = 's'; dc->Name[2] = 'c';
+            dc->Name[3] = 's'; dc->Name[4] = 'i'; dc->Name[5] = '_';
+            dc->Name[6] = 'c'; dc->Name[7] = 'd';
+            dc->Name[8] = (char)('0' + (idx % 10U));
+            dc->Name[9] = '\0';
+        } else {
+            dc->Name[0] = 'v'; dc->Name[1] = 's'; dc->Name[2] = 'c';
+            dc->Name[3] = 's'; dc->Name[4] = 'i';
+            dc->Name[5] = (char)('0' + (idx % 10U));
+            dc->Name[6] = '\0';
+        }
 
         if (inq.Product[0]) vscsi_str_copy(dc->Model, inq.Product, sizeof(dc->Model));
         else                vscsi_str_copy(dc->Model, "VirtIO-SCSI Disk", sizeof(dc->Model));
@@ -475,7 +483,8 @@ static void vscsi_probe_targets(void) {
         dc->BlkDev.FailAfterWrites = 0U;
 
         (void)ApexBlkRegisterDisk(dc->Name, dc->Model, APEX_BLK_BUS_VIRTIO_SCSI,
-                                  inq.Removable, &dc->BlkDev, NULL);
+                                  (inq.Removable || inq.PeripheralType == 0x05U) ? TRUE : FALSE,
+                                  &dc->BlkDev, NULL);
         g_Vscsi.DiskCount++;
 
         HalDisplayString("[VSCSI] Disk ");

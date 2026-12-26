@@ -231,22 +231,38 @@ GRUB_CFG_TEXT = """\
 serial --unit=0 --speed=115200 --word=8 --parity=no --stop=1
 terminal_input console serial
 terminal_output console serial
+insmod all_video
 
 set timeout=3
 set default=0
 
-menuentry "Apex OS v__APEX_VERSION__ (AMD64 Developer Preview)" --hotkey=r {
-    multiboot /boot/apex_krnl64.elf apex_mode=release
+menuentry "Paragon OS v__APEX_VERSION__ (Start Live / Installed System)" --hotkey=r {
+    if [ "$grub_platform" = "efi" ]; then
+        set gfxpayload=800x600x32
+        multiboot2 /boot/apex_krnl64.elf apex_mode=release
+    else
+        multiboot /boot/apex_krnl64.elf apex_mode=release
+    fi
     boot
 }
 
-menuentry "Apex OS v__APEX_VERSION__ (Diagnostic Serial Shell)" --hotkey=d {
-    multiboot /boot/apex_krnl64.elf apex_mode=diag
+menuentry "Install Paragon OS v__APEX_VERSION__ (Graphical Installer)" --hotkey=i {
+    if [ "$grub_platform" = "efi" ]; then
+        set gfxpayload=800x600x32
+        multiboot2 /boot/apex_krnl64.elf apex_mode=install
+    else
+        multiboot /boot/apex_krnl64.elf apex_mode=install
+    fi
     boot
 }
 
-menuentry "Apex OS v__APEX_VERSION__ (Internal Regression Mode)" --hotkey=t {
-    multiboot /boot/apex_krnl64.elf apex_mode=test
+menuentry "Paragon OS v__APEX_VERSION__ (Diagnostic Serial Shell)" --hotkey=d {
+    if [ "$grub_platform" = "efi" ]; then
+        set gfxpayload=800x600x32
+        multiboot2 /boot/apex_krnl64.elf apex_mode=diag
+    else
+        multiboot /boot/apex_krnl64.elf apex_mode=diag
+    fi
     boot
 }
 """.replace("__APEX_VERSION__", VERSION)
@@ -794,7 +810,12 @@ def resolve_grub_mkrescue(repo_root: Path | None = None) -> str | None:
     return shutil.which("grub-mkrescue")
 
 
-def build_iso(kernel_elf: Path, out_iso: Path, repo_root: Path | None = None) -> None:
+def build_iso(
+    kernel_elf: Path,
+    out_iso: Path,
+    repo_root: Path | None = None,
+    install_pkg_dir: Path | None = None,
+) -> None:
     mkrescue = resolve_grub_mkrescue(repo_root)
     if not mkrescue:
         raise RuntimeError("grub-mkrescue not found in pinned prefix or PATH")
@@ -806,6 +827,11 @@ def build_iso(kernel_elf: Path, out_iso: Path, repo_root: Path | None = None) ->
         grub_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(kernel_elf, iso_root / "boot" / "apex_krnl64.elf")
         (grub_dir / "grub.cfg").write_text(GRUB_CFG_TEXT, encoding="utf-8")
+        if install_pkg_dir is not None and (install_pkg_dir / "PARAGON.PKG").is_file() and (install_pkg_dir / "INSTALL.MAN").is_file():
+            inst_dir = iso_root / "INSTALL"
+            inst_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(install_pkg_dir / "PARAGON.PKG", inst_dir / "PARAGON.PKG")
+            shutil.copy2(install_pkg_dir / "INSTALL.MAN", inst_dir / "INSTALL.MAN")
         for p in sorted(iso_root.rglob("*")):
             os.utime(p, (sde, sde))
         os.utime(iso_root, (sde, sde))
@@ -1275,9 +1301,9 @@ def build_bundle(
             "storage_cdrom": "IDE index=2 read-only Multiboot v1 GRUB2 ISO",
             "serial": "COM1 115200 8N1",
             "grub_boot_entries": [
-                {"index": 0, "hotkey": "r", "cmdline": "apex_mode=release", "default": True,  "description": "Direct interactive desktop (non-destructive, skips OOBE/logon)"},
-                {"index": 1, "hotkey": "d", "cmdline": "apex_mode=diag",    "default": False, "description": "Non-destructive diagnostic serial shell"},
-                {"index": 2, "hotkey": "t", "cmdline": "apex_mode=test",    "default": False, "description": "Internal regression mode (requires regression disk image)"},
+                {"index": 0, "hotkey": "r", "cmdline": "apex_mode=release", "default": True,  "description": "Start Live / Installed System (BIOS Multiboot1 + UEFI Multiboot2)"},
+                {"index": 1, "hotkey": "i", "cmdline": "apex_mode=install", "default": False, "description": "Install Paragon OS (Graphical Installer from D:\\INSTALL\\PARAGON.PKG)"},
+                {"index": 2, "hotkey": "d", "cmdline": "apex_mode=diag",    "default": False, "description": "Non-destructive diagnostic serial shell"},
             ],
         },
         "host_tools": {

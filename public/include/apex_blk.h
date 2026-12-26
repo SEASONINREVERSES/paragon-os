@@ -62,9 +62,10 @@ typedef struct _APEX_BLK_DISK_INFO {
     char     Model[40];
 } APEX_BLK_DISK_INFO;
 
-#define APEX_BLK_FLAG_READONLY   0x00000001U
-#define APEX_BLK_FLAG_REMOVABLE  0x00000002U
-#define APEX_BLK_FLAG_PRESENT    0x00000004U
+#define APEX_BLK_FLAG_READONLY      0x00000001U
+#define APEX_BLK_FLAG_REMOVABLE     0x00000002U
+#define APEX_BLK_FLAG_PRESENT       0x00000004U
+#define APEX_BLK_FLAG_INSTALL_MEDIA 0x00000008U
 
 typedef struct _APEX_PART_ENTRY_INFO {
     uint32_t DiskId;
@@ -113,6 +114,9 @@ NTSTATUS        ApexBlkRegisterDisk(const char *name,
 uint32_t        ApexBlkGetDiskCount(void);
 NTSTATUS        ApexBlkGetDiskInfo(uint32_t disk_id, APEX_BLK_DISK_INFO *out_info);
 APEX_BLOCK_DEV *ApexBlkGetBlockDev(uint32_t disk_id);
+NTSTATUS        ApexBlkMarkInstallMedia(uint32_t disk_id);
+BOOLEAN         ApexBlkIsInstallMedia(uint32_t disk_id);
+int32_t         ApexBlkFindByName(const char *name);
 NTSTATUS        ApexBlkReadSectors(uint32_t disk_id, uint64_t lba, uint32_t count, void *buf);
 NTSTATUS        ApexBlkWriteSectors(uint32_t disk_id, uint64_t lba, uint32_t count, const void *buf);
 NTSTATUS        ApexBlkFlush(uint32_t disk_id);

@@ -1,0 +1,70 @@
+name: M68.1 Bootable Installer ISO, Payload Package & Cross-Chipset Media Reader
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  m68-1-installer-media:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install toolchain, OVMF UEFI firmware, GRUB, and QEMU
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc binutils nasm mtools dosfstools e2fsprogs gdisk xorriso \
+            grub-pc-bin grub-efi-amd64-bin grub-common ovmf \
+            gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
+            qemu-system-x86 python3 python3-pil fonts-dejavu-core
+
+      - name: Run M68.1 offline self-tests and host ASan+UBSan package reader tests
+        run: |
+          python3 -B tools/mkinstallpkg.py --self-test
+          python3 -B tools/m68_installer/run_m68_1_qual.py --self-test
+          python3 -B tools/build_release_bundle.py --self-test
+          python3 -B - << 'PYEOF'
+          from pathlib import Path
+          import tempfile, subprocess
+          import sys
+          sys.path.insert(0, "tools")
+          import mkinstallpkg
+          with tempfile.TemporaryDirectory() as td:
+              out = Path(td)
+              items = [
+                  mkinstallpkg.PayloadItem("SYS", "\\boot\\apex_krnl64.elf", b"\x7fELF" + b"KRNL" * 1024),
+                  mkinstallpkg.PayloadItem("SYS", "\\APEX\\SYSTEM.HIV", b"regf" + b"\x11\x22\x33\x44" * 512),
+                  mkinstallpkg.PayloadItem("SYS", "\\APEX\\QT5\\platforms\\qwindows.dll", b"MZ" + b"QWIN" * 777),
+                  mkinstallpkg.PayloadItem("ESP", "\\EFI\\BOOT\\BOOTX64.EFI", b"MZ" + b"UEFI" * 600),
+              ]
+              mkinstallpkg.build_package_from_items(items, out, "0.5.3")
+              subprocess.run([
+                  "gcc", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                  "-Wall", "-Wextra", "-Werror", "-std=c11", "-Ipublic/include", "-DAPEX_HOST_BUILD",
+                  "tools/m68_installer/host_m68_1_pkg_test.c",
+                  "base/setup/install_pkg.c",
+                  "drivers/fs/iso9660.c",
+                  "drivers/storage/blk_core.c",
+                  "-o", str(out / "host_m68_1_pkg_test"),
+              ], check=True)
+              subprocess.run([
+                  str(out / "host_m68_1_pkg_test"),
+                  str(out / "INSTALL.MAN"),
+                  str(out / "PARAGON.PKG"),
+              ], check=True)
+          PYEOF
+
+      - name: Build Paragon OS AMD64 kernel and runtime artifacts
+        run: |
+          make -j$(nproc) ARCH=amd64 all
+
+      - name: Run M68.1 live dual-firmware QEMU qualification (Legacy BIOS pc + UEFI OVMF q35 AHCI)
+        run: |
+          python3 -B tools/m68_installer/run_m68_1_qual.py

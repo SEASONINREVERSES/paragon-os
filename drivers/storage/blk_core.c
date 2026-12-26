@@ -10,6 +10,7 @@ typedef struct _APEX_BLK_SLOT {
     BOOLEAN          InUse;
     APEX_BLK_BUS_TYPE BusType;
     BOOLEAN          Removable;
+    BOOLEAN          InstallMedia;
     APEX_BLOCK_DEV  *BlockDev;
     char             Name[16];
     char             Model[40];
@@ -49,6 +50,7 @@ void ApexBlkInitialize(void) {
     if (g_BlkInitialized) return;
     for (uint32_t i = 0U; i < APEX_BLK_MAX_DISKS; ++i) {
         g_BlkDisks[i].InUse = FALSE;
+        g_BlkDisks[i].InstallMedia = FALSE;
         g_BlkDisks[i].BlockDev = NULL;
         g_BlkDisks[i].Name[0] = '\0';
         g_BlkDisks[i].Model[0] = '\0';
@@ -124,10 +126,11 @@ NTSTATUS ApexBlkRegisterDisk(const char *name,
     g_BlkDisks[id].InUse = TRUE;
     g_BlkDisks[id].BusType = bus;
     g_BlkDisks[id].Removable = removable;
+    g_BlkDisks[id].InstallMedia = FALSE;
     g_BlkDisks[id].BlockDev = bdev;
     blk_copy_str(g_BlkDisks[id].Name, sizeof(g_BlkDisks[id].Name), name);
     blk_copy_str(g_BlkDisks[id].Model, sizeof(g_BlkDisks[id].Model), model ? model : name);
-    g_BlkDisks[id].CachedScheme = (bus == APEX_BLK_BUS_ATAPI) ? APEX_SCHEME_ISO9660 : APEX_SCHEME_RAW;
+    g_BlkDisks[id].CachedScheme = (bus == APEX_BLK_BUS_ATAPI || bdev->SectorSize == 2048U) ? APEX_SCHEME_ISO9660 : APEX_SCHEME_RAW;
     g_BlkDisks[id].CachedPartCount = 0U;
 
     if (out_disk_id) *out_disk_id = id;
@@ -146,6 +149,35 @@ APEX_BLOCK_DEV *ApexBlkGetBlockDev(uint32_t disk_id) {
     return g_BlkDisks[disk_id].BlockDev;
 }
 
+NTSTATUS ApexBlkMarkInstallMedia(uint32_t disk_id) {
+    if (!g_BlkInitialized || disk_id >= g_BlkDiskCount || !g_BlkDisks[disk_id].InUse) {
+        return STATUS_INVALID_PARAMETER;
+    }
+    g_BlkDisks[disk_id].InstallMedia = TRUE;
+    g_BlkDisks[disk_id].CachedScheme = APEX_SCHEME_ISO9660;
+    if (g_BlkDisks[disk_id].BlockDev) {
+        g_BlkDisks[disk_id].BlockDev->ReadOnly = TRUE;
+    }
+    return STATUS_SUCCESS;
+}
+
+BOOLEAN ApexBlkIsInstallMedia(uint32_t disk_id) {
+    if (!g_BlkInitialized || disk_id >= g_BlkDiskCount || !g_BlkDisks[disk_id].InUse) {
+        return FALSE;
+    }
+    return g_BlkDisks[disk_id].InstallMedia;
+}
+
+int32_t ApexBlkFindByName(const char *name) {
+    if (!g_BlkInitialized || !name) return -1;
+    for (uint32_t i = 0U; i < g_BlkDiskCount; ++i) {
+        if (g_BlkDisks[i].InUse && blk_str_eq(g_BlkDisks[i].Name, name)) {
+            return (int32_t)i;
+        }
+    }
+    return -1;
+}
+
 NTSTATUS ApexBlkGetDiskInfo(uint32_t disk_id, APEX_BLK_DISK_INFO *out_info) {
     if (!g_BlkInitialized || !out_info || disk_id >= g_BlkDiskCount || !g_BlkDisks[disk_id].InUse) {
         return STATUS_INVALID_PARAMETER;
@@ -155,7 +187,7 @@ NTSTATUS ApexBlkGetDiskInfo(uint32_t disk_id, APEX_BLK_DISK_INFO *out_info) {
     uint32_t scheme = s->CachedScheme;
     uint32_t pcnt = s->CachedPartCount;
 
-    if (s->BusType != APEX_BLK_BUS_ATAPI) {
+    if (s->BusType != APEX_BLK_BUS_ATAPI && !s->InstallMedia && bd->SectorSize != 2048U) {
         APEX_PART_ENTRY_INFO tmp[APEX_BLK_MAX_PARTS_PER_DISK];
         uint32_t c = 0U, sc = APEX_SCHEME_RAW;
         if (NT_SUCCESS(ApexPartInspectDisk(disk_id, tmp, APEX_BLK_MAX_PARTS_PER_DISK, &c, &sc))) {
@@ -172,8 +204,9 @@ NTSTATUS ApexBlkGetDiskInfo(uint32_t disk_id, APEX_BLK_DISK_INFO *out_info) {
     out_info->Scheme = scheme;
     out_info->PartitionCount = pcnt;
     out_info->Flags = APEX_BLK_FLAG_PRESENT;
-    if (bd->ReadOnly) out_info->Flags |= APEX_BLK_FLAG_READONLY;
+    if (bd->ReadOnly || s->InstallMedia) out_info->Flags |= APEX_BLK_FLAG_READONLY;
     if (s->Removable) out_info->Flags |= APEX_BLK_FLAG_REMOVABLE;
+    if (s->InstallMedia) out_info->Flags |= APEX_BLK_FLAG_INSTALL_MEDIA;
     out_info->SectorCount = bd->SectorCount;
     out_info->TotalMiB = (bd->SectorCount * (uint64_t)bd->SectorSize) / (1024ULL * 1024ULL);
     blk_copy_str(out_info->Name, sizeof(out_info->Name), s->Name);
@@ -193,8 +226,9 @@ NTSTATUS ApexBlkReadSectors(uint32_t disk_id, uint64_t lba, uint32_t count, void
 
 NTSTATUS ApexBlkWriteSectors(uint32_t disk_id, uint64_t lba, uint32_t count, const void *buf) {
     APEX_BLOCK_DEV *bd = ApexBlkGetBlockDev(disk_id);
-    if (!bd || !bd->WriteSectors || !buf) return STATUS_INVALID_PARAMETER;
-    if (bd->ReadOnly) return STATUS_ACCESS_DENIED;
+    if (!bd || !buf) return STATUS_INVALID_PARAMETER;
+    if (bd->ReadOnly || g_BlkDisks[disk_id].InstallMedia) return STATUS_ACCESS_DENIED;
+    if (!bd->WriteSectors) return STATUS_ACCESS_DENIED;
     if (count == 0U) return STATUS_SUCCESS;
     if (lba > bd->SectorCount || (uint64_t)count > bd->SectorCount - lba) {
         return STATUS_INVALID_PARAMETER;
@@ -294,7 +328,7 @@ NTSTATUS ApexVolRescanAll(void) {
         APEX_BLK_SLOT *slot = &g_BlkDisks[d];
         APEX_BLOCK_DEV *bd = slot->BlockDev;
 
-        if (slot->BusType == APEX_BLK_BUS_ATAPI) {
+        if (slot->BusType == APEX_BLK_BUS_ATAPI || slot->InstallMedia || bd->SectorSize == 2048U) {
             slot->CachedScheme = APEX_SCHEME_ISO9660;
             slot->CachedPartCount = 0U;
             if (g_VolCount < APEX_BLK_MAX_VOLS) {
