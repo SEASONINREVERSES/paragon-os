@@ -86,7 +86,8 @@ def build_grub_bootloaders(work_dir: Path) -> tuple[Path, Path, Path]:
             "-O", "i386-pc",
             "-p", "(hd0,msdos1)/boot/grub",
             "-o", str(core_img),
-            "biosdisk", "part_msdos", "fat", "multiboot", "normal", "serial", "terminal", "echo",
+            "biosdisk", "part_msdos", "fat", "multiboot", "multiboot2", "normal",
+            "serial", "terminal", "echo", "test", "boot", "configfile", "all_video", "search", "search_fs_file",
         ],
         check=True,
     )
@@ -98,7 +99,7 @@ def build_grub_bootloaders(work_dir: Path) -> tuple[Path, Path, Path]:
             "-p", "/EFI/BOOT",
             "-o", str(efi_img),
             "part_gpt", "part_msdos", "fat", "search", "search_fs_file",
-            "multiboot2", "normal", "serial", "terminal", "echo", "all_video", "efi_gop",
+            "multiboot2", "normal", "serial", "terminal", "echo", "test", "boot", "configfile", "all_video", "efi_gop",
         ],
         check=True,
     )
