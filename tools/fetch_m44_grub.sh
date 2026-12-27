@@ -144,7 +144,7 @@ if [ "$VERIFY_ONLY" -eq 1 ]; then
 fi
 
 STAMP_FILE="${PREFIX}/.m44_grub_${GRUB_VERSION}_stamp"
-EXPECTED_STAMP="${GRUB_VERSION}:${TARBALL_SHA256}:i386-pc+x86_64-efi+pf2:ttext-detpath:${SOURCE_DATE_EPOCH_VAL}"
+EXPECTED_STAMP="${GRUB_VERSION}:${TARBALL_SHA256}:i386-pc+x86_64-efi+pf2v2:ttext-detpath:${SOURCE_DATE_EPOCH_VAL}"
 CONFIGURE_FLAGS=(
     "--target=i386"
     "--with-platform=pc"
@@ -258,11 +258,34 @@ else
     if [ ! -f "${PREFIX}/share/grub/unicode.pf2" ]; then
         mkdir -p "${PREFIX}/share/grub"
         python3 - "${PREFIX}/share/grub/unicode.pf2" "${SOURCE_DATE_EPOCH_VAL}" << 'PF2EOF'
-import os, sys
+import os, struct, sys
 from pathlib import Path
+
+def sec(tag: bytes, data: bytes) -> bytes:
+    return tag + struct.pack(">I", len(data)) + data
+
+prefix_secs = (
+    sec(b"FILE", b"PFF2")
+    + sec(b"NAME", b"Paragon\x00")
+    + sec(b"FAMI", b"Paragon\x00")
+    + sec(b"WEIG", b"normal\x00")
+    + sec(b"SLAN", b"normal\x00")
+    + sec(b"PTSZ", struct.pack(">H", 16))
+    + sec(b"MAXW", struct.pack(">H", 8))
+    + sec(b"MAXH", struct.pack(">H", 16))
+    + sec(b"ASCE", struct.pack(">H", 13))
+    + sec(b"DESC", struct.pack(">H", 3))
+)
+# CHIX has 1 entry (9 bytes: >IBI) + 8-byte header = 17 bytes; DATA header is 8 bytes
+data_payload_off = len(prefix_secs) + 8 + 9 + 8
+chix = sec(b"CHIX", struct.pack(">IBI", 0x20, 0, data_payload_off))
+# DATA section uses length 0xFFFFFFFF followed by 10-byte empty glyph header for U+0020
+data_sec = b"DATA" + struct.pack(">I", 0xFFFFFFFF) + struct.pack(">hhhhh", 0, 0, 0, 0, 8)
+pf2_bytes = prefix_secs + chix + data_sec
+
 p = Path(sys.argv[1])
 sde = int(sys.argv[2])
-p.write_bytes(b"FILE\x00\x00\x00\x04PFF2")
+p.write_bytes(pf2_bytes)
 os.utime(p, (sde, sde))
 PF2EOF
     fi
