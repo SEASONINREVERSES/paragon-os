@@ -217,11 +217,21 @@ def assert_dims(raw: bytes, label: str) -> bytes:
 
 
 def assert_logo_2x(px: bytes, label: str) -> dict[str, int]:
-    g = count_color_in_box(px, EXPECTED_W, RECT_LOGO, COL_BRAND_GREEN)
-    k = count_color_in_box(px, EXPECTED_W, RECT_LOGO, COL_BLACK)
-    wh = count_color_in_box(px, EXPECTED_W, RECT_LOGO, COL_WHITE)
+    g = (
+        count_color_in_box(px, EXPECTED_W, RECT_LOGO, COL_BRAND_GREEN)
+        + count_color_in_box(px, EXPECTED_W, RECT_LOGO, (0x1D, 0x4E, 0xD8))
+        + count_color_in_box(px, EXPECTED_W, RECT_LOGO, (0x38, 0xBD, 0xF8))
+    )
+    k = (
+        count_color_in_box(px, EXPECTED_W, RECT_LOGO, COL_BLACK)
+        + count_color_in_box(px, EXPECTED_W, RECT_LOGO, (0x0F, 0x17, 0x2A))
+    )
+    wh = (
+        count_color_in_box(px, EXPECTED_W, RECT_LOGO, COL_WHITE)
+        + count_color_in_box(px, EXPECTED_W, RECT_LOGO, (0xF8, 0xFA, 0xFC))
+    )
     if g < 20000 or k < 16000 or wh < 8000:
-        raise AssertionError(f"{label}: Ape X 2x logo counts too low (G={g}, K={k}, W={wh})")
+        raise AssertionError(f"{label}: Paragon OS 2x logo counts too low (G={g}, K={k}, W={wh})")
     return {"green": g, "black": k, "white": wh}
 
 
