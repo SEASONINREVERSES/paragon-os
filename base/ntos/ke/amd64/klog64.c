@@ -459,7 +459,7 @@ NTSTATUS KlogFlushBootLogToDisk(void) {
         uint8_t *old_buf = NULL;
         SIZE_T old_sz = 0U;
         if (NT_SUCCESS(Fat32ReadWholeFile(APEX_NTBTLOG_PATH, &old_buf, &old_sz)) && old_buf) {
-            (void)Fat32WriteWholeFile(APEX_NTBTLOG_OLD_PATH, old_buf, old_sz, 0U);
+            (void)Fat32WriteWholeFile(APEX_NTBTLOG_OLD_PATH, old_buf, old_sz, 2U);
             ExFreePoolWithTag(old_buf, 0U);
         }
     }
@@ -494,7 +494,7 @@ NTSTATUS KlogFlushBootLogToDisk(void) {
     }
 
 write_out:
-    return Fat32WriteWholeFile(APEX_NTBTLOG_PATH, g_KlogFlushBuf, (SIZE_T)pos, 0U);
+    return Fat32WriteWholeFile(APEX_NTBTLOG_PATH, g_KlogFlushBuf, (SIZE_T)pos, 2U);
 }
 
 void KlogDumpSerialSummary(uint32_t max_lines) {
