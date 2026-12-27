@@ -144,7 +144,7 @@ if [ "$VERIFY_ONLY" -eq 1 ]; then
 fi
 
 STAMP_FILE="${PREFIX}/.m44_grub_${GRUB_VERSION}_stamp"
-EXPECTED_STAMP="${GRUB_VERSION}:${TARBALL_SHA256}:i386-pc:ttext-detpath:${SOURCE_DATE_EPOCH_VAL}"
+EXPECTED_STAMP="${GRUB_VERSION}:${TARBALL_SHA256}:i386-pc+x86_64-efi:ttext-detpath:${SOURCE_DATE_EPOCH_VAL}"
 CONFIGURE_FLAGS=(
     "--target=i386"
     "--with-platform=pc"
@@ -169,7 +169,8 @@ if [ -f "$STAMP_FILE" ] \
    && [ -x "${PREFIX}/sbin/grub-bios-setup" ] \
    && [ -x "${PREFIX}/bin/grub-mkrescue" ] \
    && [ -f "${PREFIX}/lib/grub/i386-pc/boot.img" ] \
-   && [ -f "${PREFIX}/lib/grub/i386-pc/moddep.lst" ]; then
+   && [ -f "${PREFIX}/lib/grub/i386-pc/moddep.lst" ] \
+   && [ -f "${PREFIX}/lib/grub/x86_64-efi/moddep.lst" ]; then
     echo "[M44_GRUB] Using verified cached upstream GRUB ${GRUB_VERSION} prefix at ${PREFIX}"
     BUILD_CACHE_HIT="true"
 else
@@ -213,10 +214,44 @@ else
         exit 1
     }
 
-    echo "[M44_GRUB] Installing upstream GRUB ${GRUB_VERSION} to ${PREFIX} ..."
+    echo "[M44_GRUB] Installing upstream GRUB ${GRUB_VERSION} (i386-pc) to ${PREFIX} ..."
     make -C "${WORK_DIR}/build" install > "${WORK_DIR}/install.log" 2>&1 || {
         echo "[M44_GRUB] FAIL: make install failed; tail of install.log:" >&2
         tail -n 60 "${WORK_DIR}/install.log" >&2 || true
+        exit 1
+    }
+
+    mkdir -p "${WORK_DIR}/build-efi"
+    EFI_CONFIGURE_FLAGS=(
+        "--target=x86_64"
+        "--with-platform=efi"
+        "--prefix=${PREFIX}"
+        "--disable-efiemu"
+        "--disable-grub-mount"
+        "--disable-grub-themes"
+        "--disable-grub-mkfont"
+        "--disable-nls"
+        "--disable-werror"
+    )
+    echo "[M44_GRUB] Configuring upstream GRUB ${GRUB_VERSION} (--target=x86_64 --with-platform=efi) ..."
+    (
+        cd "${WORK_DIR}/build-efi"
+        "${SRC_DIR}/configure" "${EFI_CONFIGURE_FLAGS[@]}" > "${WORK_DIR}/configure-efi.log" 2>&1
+    ) || {
+        echo "[M44_GRUB] FAIL: EFI configure failed; tail of configure-efi.log:" >&2
+        tail -n 60 "${WORK_DIR}/configure-efi.log" >&2 || true
+        exit 1
+    }
+    echo "[M44_GRUB] Compiling upstream GRUB ${GRUB_VERSION} (x86_64-efi, -j${NPROC}) ..."
+    make -C "${WORK_DIR}/build-efi" -j"${NPROC}" > "${WORK_DIR}/build-efi.log" 2>&1 || {
+        echo "[M44_GRUB] FAIL: EFI make failed; tail of build-efi.log:" >&2
+        tail -n 80 "${WORK_DIR}/build-efi.log" >&2 || true
+        exit 1
+    }
+    echo "[M44_GRUB] Installing upstream GRUB ${GRUB_VERSION} (x86_64-efi) to ${PREFIX} ..."
+    make -C "${WORK_DIR}/build-efi" install > "${WORK_DIR}/install-efi.log" 2>&1 || {
+        echo "[M44_GRUB] FAIL: EFI make install failed; tail of install-efi.log:" >&2
+        tail -n 60 "${WORK_DIR}/install-efi.log" >&2 || true
         exit 1
     }
     printf '%s\n' "$EXPECTED_STAMP" > "$STAMP_FILE"

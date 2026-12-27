@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "manifest_version": "m60-5-v1",
+  "manifest_version": "m68-4-v1",
   "description": "Versioned fail-closed release payload inventory separating shipped release files from dev/regression and qualification fixtures.",
   "source_date_epoch": 1796515200,
   "release_disk_files": [
@@ -17,16 +17,20 @@
     "GUIAPP.EXE",
     "IPHLPAPI.DLL",
     "KERNEL32.DLL",
+    "KLOG.EXE",
     "M27DOC.MD",
     "MD2HTML.EXE",
     "MINIGZIP.EXE",
     "MSVCRT.DLL",
     "NATIVE.EXE",
     "NTDLL.DLL",
+    "OOBE.EXE",
+    "PRGNDESK.EXE",
     "README.TXT",
     "SHELL32.DLL",
     "SYSTEM.HIV",
     "USER32.DLL",
+    "WINLOGON.EXE",
     "WS2_32.DLL",
     "XXD.EXE"
   ],
@@ -48,7 +52,9 @@
   "iso_required_members": [
     "/boot/apex_krnl64.elf",
     "/boot/grub/grub.cfg",
-    "/boot.catalog"
+    "/boot.catalog",
+    "/INSTALL/PARAGON.PKG",
+    "/INSTALL/INSTALL.MAN"
   ],
   "dev_only_excluded_files": [
     "APEXQT.EXE",

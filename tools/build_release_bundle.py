@@ -249,9 +249,9 @@ menuentry "Paragon OS v__APEX_VERSION__ (Start Live / Installed System)" --hotke
 menuentry "Install Paragon OS v__APEX_VERSION__ (Graphical Installer)" --hotkey=i {
     if [ "$grub_platform" = "efi" ]; then
         set gfxpayload=800x600x32
-        multiboot2 /boot/apex_krnl64.elf apex_mode=install
+        multiboot2 /boot/apex_krnl64.elf apex_mode=install apex_gui=1
     else
-        multiboot /boot/apex_krnl64.elf apex_mode=install
+        multiboot /boot/apex_krnl64.elf apex_mode=install apex_gui=1
     fi
     boot
 }
@@ -696,12 +696,16 @@ RELEASE_EXTRA_SPECS = [
     ("SHELL32.DLL",  "SHELL32.DLL",  "Apex MIT PE32+ Win32 Shell DLL (8 exports)"),
     ("BCRYPT.DLL",   "BCRYPT.DLL",   "Apex MIT PE32+ CNG Cryptography DLL (8 exports)"),
     ("CRYPT32.DLL",  "CRYPT32.DLL",  "Apex MIT PE32+ Certificate/Crypto DLL (13 exports)"),
-    ("NTDLL.DLL",    "NTDLL.DLL",    "Apex MIT PE32+ Native Runtime DLL (11 exports)"),
+    ("NTDLL.DLL",    "NTDLL.DLL",    "Apex MIT PE32+ Native Runtime DLL (12 exports)"),
     ("ADVAPI32.DLL", "ADVAPI32.DLL", "Apex MIT PE32+ Registry/Security DLL (12 exports)"),
     ("APEXEXP.EXE",  "APEXEXP.EXE",  "Native Ring 3 File Explorer"),
     ("APEXTMGR.EXE", "APEXTMGR.EXE", "Native Ring 3 Task Manager"),
     ("APEXWEB.EXE",  "APEXWEB.EXE",  "Native Ring 3 HTTP/HTML Web Browser"),
     ("DISKPART.EXE", "DISKPART.EXE", "Native Ring 3 MBR/GPT Disk Partitioning & Formatting Utility"),
+    ("WINLOGON.EXE", "WINLOGON.EXE", "Native Ring 3 Session Manager & OOBE/Shell Dispatcher"),
+    ("PRGNDESK.EXE", "PRGNDESK.EXE", "Native Ring 3 Paragon Desktop Shell"),
+    ("OOBE.EXE",     "OOBE.EXE",     "Native Ring 3 First-Boot Out-Of-Box Experience"),
+    ("KLOG.EXE",     "KLOG.EXE",     "Native Ring 3 Kernel Telemetry Ring Buffer Inspector"),
     ("EXTM28.EXE",   "EXTM28.EXE",   "Featured desktop app: APEX DOC STUDIO"),
     ("MD2HTML.EXE",  "MD2HTML.EXE",  "Unmodified upstream mity/md4c v0.6.0 (MIT)"),
     ("MINIGZIP.EXE", "MINIGZIP.EXE", "Unmodified upstream madler/zlib v1.3.2 (zlib)"),
@@ -1133,7 +1137,89 @@ def build_bundle(
         kernel_elf = build_dir / "apex_krnl64.elf"
         if not kernel_elf.is_file():
             raise RuntimeError(f"Missing kernel ELF: {kernel_elf}")
-        build_iso(kernel_elf, iso_path, repo_root=repo_root)
+        with tempfile.TemporaryDirectory(prefix="apex_m68_pkg_") as td_pkg:
+            td_pkg_p = Path(td_pkg)
+            pkg_dir = td_pkg_p / "install_pkg"
+            sde = get_source_date_epoch()
+            det_env = os.environ.copy()
+            det_env["SOURCE_DATE_EPOCH"] = str(sde)
+            det_env["TZ"] = "UTC"
+            det_env["LC_ALL"] = "C"
+
+            # Resolve GRUB prefix & mkimage (prefer pinned third_party/grub-2.14-prefix)
+            pinned_prefix = repo_root / "third_party" / "grub-2.14-prefix"
+            grub_prefix: Path | None = None
+            mkimage_bin: str | None = None
+            if (pinned_prefix / "lib" / "grub" / "i386-pc").is_dir():
+                grub_prefix = pinned_prefix
+                cand_mk = pinned_prefix / "bin" / "grub-mkimage"
+                if cand_mk.is_file() and os.access(cand_mk, os.X_OK):
+                    mkimage_bin = str(cand_mk)
+            elif Path("/usr/lib/grub/i386-pc").is_dir():
+                grub_prefix = Path("/usr")
+            if not mkimage_bin:
+                mkimage_bin = shutil.which("grub-mkimage")
+
+            core_img: Path | None = None
+            efi_img: Path | None = None
+            if grub_prefix is not None and mkimage_bin:
+                i386_dir = grub_prefix / "lib" / "grub" / "i386-pc"
+                if i386_dir.is_dir():
+                    core_img = td_pkg_p / "core.img"
+                    subprocess.run(
+                        [
+                            mkimage_bin,
+                            "-d", str(i386_dir),
+                            "-O", "i386-pc",
+                            "-p", "(hd0,msdos1)/boot/grub",
+                            "-o", str(core_img),
+                            "biosdisk", "part_msdos", "fat", "multiboot", "multiboot2", "normal",
+                            "serial", "terminal", "echo", "test", "boot", "configfile", "all_video", "search", "search_fs_file",
+                        ],
+                        check=True,
+                        env=det_env,
+                    )
+                efi_dir = grub_prefix / "lib" / "grub" / "x86_64-efi"
+                if not efi_dir.is_dir() and Path("/usr/lib/grub/x86_64-efi").is_dir():
+                    efi_dir = Path("/usr/lib/grub/x86_64-efi")
+                if efi_dir.is_dir():
+                    efi_img = td_pkg_p / "BOOTX64.EFI"
+                    subprocess.run(
+                        [
+                            mkimage_bin,
+                            "-d", str(efi_dir),
+                            "-O", "x86_64-efi",
+                            "-p", "/EFI/BOOT",
+                            "-o", str(efi_img),
+                            "part_gpt", "part_msdos", "fat", "search", "search_fs_file",
+                            "multiboot2", "normal", "serial", "terminal", "echo", "test", "boot", "configfile", "all_video", "efi_gop",
+                        ],
+                        check=True,
+                        env=det_env,
+                    )
+
+            mkpkg_cmd = [
+                sys.executable,
+                str(repo_root / "tools" / "mkinstallpkg.py"),
+                "--repo-root", str(repo_root),
+                "--build-dir", str(build_dir),
+                "--out-dir", str(pkg_dir),
+                "--version", VERSION,
+            ]
+            if grub_prefix is not None:
+                mkpkg_cmd.extend(["--grub-prefix", str(grub_prefix)])
+            if core_img is not None and core_img.is_file():
+                mkpkg_cmd.extend(["--grub-core-img", str(core_img)])
+            if efi_img is not None and efi_img.is_file():
+                mkpkg_cmd.extend(["--efi-bootx64", str(efi_img)])
+            if wine_dlls_dir is not None:
+                mkpkg_cmd.extend(["--wine-dlls-dir", str(wine_dlls_dir)])
+            if tier2_dlls_dir is not None:
+                mkpkg_cmd.extend(["--tier2-dlls-dir", str(tier2_dlls_dir)])
+            if qt_bundle_dir is not None:
+                mkpkg_cmd.extend(["--qt-bundle-dir", str(qt_bundle_dir)])
+            subprocess.run(mkpkg_cmd, check=True, env=det_env)
+            build_iso(kernel_elf, iso_path, repo_root=repo_root, install_pkg_dir=pkg_dir)
 
     disk_readme_tmp: Path | None = None
     disk_entries_built: list[dict] = []
