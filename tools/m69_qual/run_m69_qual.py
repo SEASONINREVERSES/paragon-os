@@ -197,8 +197,8 @@ def run_machine(machine: str, iso_path: Path, disk_path: Path, out_dir: Path):
         qmp = None
         try:
             qmp = QmpClient(qmp_sock, timeout_s=20.0)
-            if not read_until(proc, "APEX64>", log_buf, timeout_s=45.0):
-                raise RuntimeError(f"Timeout waiting for APEX64> prompt on {machine}")
+            if not read_until(proc, "apex64-krnl>", log_buf, timeout_s=45.0):
+                raise RuntimeError(f"Timeout waiting for apex64-krnl> prompt on {machine}")
 
             # 1. Run m69-selftest
             proc.stdin.write(b"m69-selftest\n")

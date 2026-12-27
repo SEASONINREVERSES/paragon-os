@@ -3,7 +3,9 @@
 #include "apex_ke.h"
 #include "apex_io.h"
 #include "apex_win32k.h"
+#ifdef __x86_64__
 #include "apex_m69.h"
+#endif
 #include "apex_theme.h"
 #include "apex_font.h"
 #include "apex_icon.h"
@@ -190,7 +192,9 @@ static ULONG g_ShadowCounters[6];
 NTSTATUS Win32kInitialize(void) {
     for (ULONG i = 0; i < MAX_WINDOWS; ++i) g_Windows[i].InUse = FALSE;
     g_StartMenuOpen = FALSE;
+#ifdef __x86_64__
     M69Initialize();
+#endif
 
 #ifndef __x86_64__
     KeAddSystemServiceTable(g_ShadowServiceTable, g_ShadowCounters, 6U, g_ShadowParamTable, SSDT_TABLE_SHADOW);
@@ -523,8 +527,9 @@ BOOLEAN EngUpdateCursorOverlay(LONG prev_mx, LONG prev_my, LONG mx, LONG my, uin
     }
     LONG rx = (g_LastCursorX >= 0) ? g_LastCursorX : prev_mx;
     LONG ry = (g_LastCursorY >= 0) ? g_LastCursorY : prev_my;
-    uint64_t argb_cur = M69CursorGetActive();
     LONG cw = 10, ch = 12, chx = 0, chy = 0;
+#ifdef __x86_64__
+    uint64_t argb_cur = M69CursorGetActive();
     if (argb_cur != 0ULL) {
         M69_CURSOR_INFO ci;
         if (M69CursorQueryInfo(argb_cur, &ci) == STATUS_SUCCESS) {
@@ -534,6 +539,7 @@ BOOLEAN EngUpdateCursorOverlay(LONG prev_mx, LONG prev_my, LONG mx, LONG my, uin
             chy = (LONG)ci.HotspotY;
         }
     }
+#endif
     if (rx >= 0 && ry >= 0) {
         LONG x0 = rx - chx; if (x0 < 0) x0 = 0;
         LONG y0 = ry - chy; if (y0 < 0) y0 = 0;
@@ -548,6 +554,7 @@ BOOLEAN EngUpdateCursorOverlay(LONG prev_mx, LONG prev_my, LONG mx, LONG my, uin
             }
         }
     }
+#ifdef __x86_64__
     if (argb_cur != 0ULL) {
         int32_t dx = 0, dy = 0, dw = 0, dh = 0;
         if (M69CursorCompositeToBuffer(vm->Framebuffer, (int32_t)vm->Width, (int32_t)vm->Height,
@@ -561,6 +568,7 @@ BOOLEAN EngUpdateCursorOverlay(LONG prev_mx, LONG prev_my, LONG mx, LONG my, uin
             return TRUE;
         }
     }
+#endif
     draw_cursor(mx, my, accent);
     g_LastCursorX = mx;
     g_LastCursorY = my;
@@ -633,6 +641,7 @@ void Win32kCompositeDesktop(void) {
         WND_OBJECT *w  = &g_Windows[order[k]];
         BOOLEAN active = (w->Handle == g_ActiveHwnd);
 
+#ifdef __x86_64__
         if (ParagonDecoHasAtlas()) {
             M69_DECO_METRICS dm;
             ParagonDecoGetMetrics(&dm);
@@ -645,7 +654,9 @@ void Win32kCompositeDesktop(void) {
             EngDrawText(w->X + bw + 8, w->Y + th_h + 10, w->BodyLine1, th->ClientText, 0);
             EngDrawText(w->X + bw + 8, w->Y + th_h + 26, w->BodyLine2, th->ClientText, 0);
             EngDrawText(w->X + bw + 8, w->Y + th_h + 42, w->BodyLine3, th->ClientText, 0);
-        } else {
+        } else
+#endif
+        {
             /* Soft drop shadow */
             EngFillRect(w->X + 5, w->Y + 5, w->W, w->H, th->WindowShadow);
 
@@ -740,13 +751,16 @@ void Win32kCompositeDesktop(void) {
     if (hw_fb) {
         EngPresentFrame(hw_fb);
     }
+#ifdef __x86_64__
     if (M69CursorGetActive() != 0ULL) {
         int32_t dx = 0, dy = 0, dw = 0, dh = 0;
         if (!M69CursorCompositeToBuffer(vm->Framebuffer, (int32_t)vm->Width, (int32_t)vm->Height,
                                         (int32_t)cur_mx, (int32_t)cur_my, &dx, &dy, &dw, &dh)) {
             draw_cursor(cur_mx, cur_my, th->AccentColor);
         }
-    } else {
+    } else
+#endif
+    {
         draw_cursor(cur_mx, cur_my, th->AccentColor);
     }
     g_LastCursorX = cur_mx;
