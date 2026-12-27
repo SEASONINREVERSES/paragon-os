@@ -185,9 +185,14 @@ $(HOST_M47LDR): tools/host_m47_ldrtest.c lib/apex_ldr/ldr.c public/include/apex_
 	@echo "[HOST STAGE 1 OK] Built native host_m47_ldrtest (M47-4 Topological DllMain, TLS Dir 9 & .pdata Dir 3)"
 
 HOST_KLOG_FBCON := $(HOST_DIR)/host_klog_fbcon_test
-$(HOST_KLOG_FBCON): tools/host_klog_fbcon_test.c base/ntos/ke/amd64/klog64.c windows/core/fbcon.c windows/core/font.c base/ntos/ke/amd64/m68_seh_winlogon.c windows/core/m67_win32k.c public/include/apex_klog.h public/include/apex_fbcon.h $(FONTS_HDR)
+$(HOST_KLOG_FBCON): tools/host_klog_fbcon_test.c base/ntos/ke/amd64/klog64.c windows/core/fbcon.c windows/core/font.c base/ntos/ke/amd64/m68_seh_winlogon.c windows/core/m67_win32k.c windows/core/paragon_deco.c public/include/apex_klog.h public/include/apex_fbcon.h $(FONTS_HDR)
 	@mkdir -p $(HOST_DIR)
-	$(HOST_CC) $(HOST_CFLAGS) -I$(GEN_DIR) -DAPEX_HOST_BUILD tools/host_klog_fbcon_test.c base/ntos/ke/amd64/klog64.c windows/core/fbcon.c windows/core/font.c base/ntos/ke/amd64/m68_seh_winlogon.c windows/core/m67_win32k.c -o $@
+	$(HOST_CC) $(HOST_CFLAGS) -I$(GEN_DIR) -DAPEX_HOST_BUILD tools/host_klog_fbcon_test.c base/ntos/ke/amd64/klog64.c windows/core/fbcon.c windows/core/font.c base/ntos/ke/amd64/m68_seh_winlogon.c windows/core/m67_win32k.c windows/core/paragon_deco.c -o $@
+
+HOST_M69TEST := $(HOST_DIR)/host_m69test
+$(HOST_M69TEST): tools/host_m69test.c windows/core/paragon_deco.c lib/paragon_theme/deco_baker.c lib/paragon_xcursor/xcursor.c public/include/apex_m69.h public/include/paragon_xcursor.h
+	@mkdir -p $(HOST_DIR)
+	$(HOST_CC) $(HOST_CFLAGS) -DAPEX_HOST_BUILD tools/host_m69test.c windows/core/paragon_deco.c lib/paragon_theme/deco_baker.c lib/paragon_xcursor/xcursor.c -o $@
 	@echo "[HOST STAGE 1 OK] Built native host_klog_fbcon_test (Rev 4 klog64 + fbcon + MDMP 16 KiB tail)"
 
 $(HOST_M47UNW): tools/host_m47_unwtest.c public/include/apex_seh_x64.h
@@ -195,7 +200,7 @@ $(HOST_M47UNW): tools/host_m47_unwtest.c public/include/apex_seh_x64.h
 	$(HOST_CC) $(HOST_CFLAGS) -DAPEX_HOST_BUILD tools/host_m47_unwtest.c -o $@
 	@echo "[HOST STAGE 1 OK] Built native host_m47_unwtest (M47-5 x64 .pdata & UNWIND_INFO Virtual Unwind)"
 
-host-check: $(HOST_TOOLS) $(HOST_KLOG_FBCON)
+host-check: $(HOST_TOOLS) $(HOST_KLOG_FBCON) $(HOST_M69TEST)
 	$(HOST_TJFUTIL) --self-test
 	$(HOST_SEHTEST)
 	$(HOST_APEXTEST)
@@ -219,6 +224,7 @@ host-check: $(HOST_TOOLS) $(HOST_KLOG_FBCON)
 	$(HOST_M47LDR)
 	$(HOST_M47UNW)
 	$(HOST_KLOG_FBCON)
+	$(HOST_M69TEST)
 	python3 tools/m47_qual/check_media_capacity.py --self-test
 	python3 tools/stage_compat_runtime.py --manifest mergedcomponents/wine_tier_manifest.inf --out-json build/compat_stage_manifest.json --out-header build/generated/apex_compat_manifest.h
 
@@ -442,7 +448,11 @@ C_SRCS := \
                 base/ntos/ke/amd64/sys_m67.c \
                 base/ntos/ke/amd64/m68_seh_winlogon.c \
                 base/ntos/ke/amd64/sys_m68.c \
+                base/ntos/ke/amd64/sys_m69.c \
                 windows/core/m67_win32k.c \
+                windows/core/paragon_deco.c \
+                lib/paragon_theme/deco_baker.c \
+                lib/paragon_xcursor/xcursor.c \
                 base/ntos/init/init_registry64.c \
     base/ntos/ob/ob.c \
     base/ntos/io/io.c \

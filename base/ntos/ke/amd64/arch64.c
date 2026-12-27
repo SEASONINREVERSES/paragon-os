@@ -3832,6 +3832,15 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
             case SYSCALL64_M68_REG_FLUSH:
             case SYSCALL64_M68_SET_DISPLAY_MODE:
                 return Sys64DispatchM68(ordinal, a0, a1, a2, a3);
+            case SYSCALL64_M69_SET_NC_THEME_ATLAS:
+            case SYSCALL64_M69_GET_NC_METRICS:
+            case SYSCALL64_M69_NC_HITTEST_PAINT:
+            case SYSCALL64_M69_CURSOR_CREATE:
+            case SYSCALL64_M69_CURSOR_SET:
+            case SYSCALL64_M69_CURSOR_DESTROY:
+            case SYSCALL64_M69_TRAY_NOTIFY:
+            case SYSCALL64_M69_TRAY_SUBSCRIBE:
+                return Sys64DispatchM69(ordinal, a0, a1, a2, a3);
             default:
                 return STATUS_INVALID_SYSTEM_SERVICE;
         }

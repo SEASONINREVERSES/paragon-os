@@ -6,7 +6,7 @@
   "require_fixed_flags": false,
   "ordinal_policy": "append_only_never_renumber_never_recycle",
   "ordinal_base": 1,
-  "high_water_mark": 10,
+  "high_water_mark": 12,
   "forbidden_imports": [],
   "retired_ordinals": [],
   "exports": [
@@ -61,6 +61,18 @@
       "name": "SHGetSpecialFolderPathA",
       "kind": "CODE",
       "locked_in": "m67"
+    },
+    {
+      "ordinal": 11,
+      "name": "Shell_NotifyIconA",
+      "kind": "CODE",
+      "locked_in": "m69"
+    },
+    {
+      "ordinal": 12,
+      "name": "Shell_NotifyIconW",
+      "kind": "CODE",
+      "locked_in": "m69"
     }
   ]
 }

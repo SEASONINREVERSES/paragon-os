@@ -11,6 +11,7 @@
  * ============================================================================ */
 
 #include "apex_m67.h"
+#include "apex_m69.h"
 
 #ifdef APEX_HOST_BUILD
 #include <stdlib.h>
@@ -715,6 +716,9 @@ uint32_t User67CleanupProcess(uint32_t pid) {
             cleaned++;
         }
     }
+#ifndef APEX_HOST_BUILD
+    cleaned += M69CleanupProcess(pid);
+#endif
     return cleaned;
 }
 

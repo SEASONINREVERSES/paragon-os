@@ -3,6 +3,9 @@
 #include "apex_ke.h"
 #include "apex_io.h"
 #include "apex_win32k.h"
+#ifdef __x86_64__
+#include "apex_m69.h"
+#endif
 #include "apex_theme.h"
 #include "apex_font.h"
 #include "apex_icon.h"
@@ -189,6 +192,9 @@ static ULONG g_ShadowCounters[6];
 NTSTATUS Win32kInitialize(void) {
     for (ULONG i = 0; i < MAX_WINDOWS; ++i) g_Windows[i].InUse = FALSE;
     g_StartMenuOpen = FALSE;
+#ifdef __x86_64__
+    M69Initialize();
+#endif
 
 #ifndef __x86_64__
     KeAddSystemServiceTable(g_ShadowServiceTable, g_ShadowCounters, 6U, g_ShadowParamTable, SSDT_TABLE_SHADOW);
@@ -521,19 +527,48 @@ BOOLEAN EngUpdateCursorOverlay(LONG prev_mx, LONG prev_my, LONG mx, LONG my, uin
     }
     LONG rx = (g_LastCursorX >= 0) ? g_LastCursorX : prev_mx;
     LONG ry = (g_LastCursorY >= 0) ? g_LastCursorY : prev_my;
+    LONG cw = 10, ch = 12, chx = 0, chy = 0;
+#ifdef __x86_64__
+    uint64_t argb_cur = M69CursorGetActive();
+    if (argb_cur != 0ULL) {
+        M69_CURSOR_INFO ci;
+        if (M69CursorQueryInfo(argb_cur, &ci) == STATUS_SUCCESS) {
+            cw = (LONG)ci.Width;
+            ch = (LONG)ci.Height;
+            chx = (LONG)ci.HotspotX;
+            chy = (LONG)ci.HotspotY;
+        }
+    }
+#endif
     if (rx >= 0 && ry >= 0) {
-        LONG x0 = (rx < 0) ? 0 : rx;
-        LONG y0 = (ry < 0) ? 0 : ry;
-        LONG x1 = (rx + 10 > (LONG)vm->Width) ? (LONG)vm->Width : (rx + 10);
-        LONG y1 = (ry + 12 > (LONG)vm->Height) ? (LONG)vm->Height : (ry + 12);
+        LONG x0 = rx - chx; if (x0 < 0) x0 = 0;
+        LONG y0 = ry - chy; if (y0 < 0) y0 = 0;
+        LONG x1 = rx - chx + cw; if (x1 > (LONG)vm->Width) x1 = (LONG)vm->Width;
+        LONG y1 = ry - chy + ch; if (y1 > (LONG)vm->Height) y1 = (LONG)vm->Height;
         uint32_t *hw_fb = vm->Framebuffer;
+        LONG stride = (LONG)vm->Width;
         for (LONG py = y0; py < y1; ++py) {
-            LONG off = py * 800;
+            LONG off = py * stride;
             for (LONG px = x0; px < x1; ++px) {
                 hw_fb[off + px] = g_Backbuffer[off + px];
             }
         }
     }
+#ifdef __x86_64__
+    if (argb_cur != 0ULL) {
+        int32_t dx = 0, dy = 0, dw = 0, dh = 0;
+        if (M69CursorCompositeToBuffer(vm->Framebuffer, (int32_t)vm->Width, (int32_t)vm->Height,
+                                       (int32_t)mx, (int32_t)my, &dx, &dy, &dw, &dh)) {
+            g_LastCursorX = mx;
+            g_LastCursorY = my;
+            if (rx >= 0 && ry >= 0) {
+                VideoPresentRect(rx - chx, ry - chy, cw, ch);
+            }
+            VideoPresentRect(dx, dy, dw, dh);
+            return TRUE;
+        }
+    }
+#endif
     draw_cursor(mx, my, accent);
     g_LastCursorX = mx;
     g_LastCursorY = my;
@@ -606,33 +641,50 @@ void Win32kCompositeDesktop(void) {
         WND_OBJECT *w  = &g_Windows[order[k]];
         BOOLEAN active = (w->Handle == g_ActiveHwnd);
 
-        /* Soft drop shadow */
-        EngFillRect(w->X + 5, w->Y + 5, w->W, w->H, th->WindowShadow);
+#ifdef __x86_64__
+        if (ParagonDecoHasAtlas()) {
+            M69_DECO_METRICS dm;
+            ParagonDecoGetMetrics(&dm);
+            ParagonDecoPaintFrameToBuffer(vm->Framebuffer, (int32_t)sw, (int32_t)sh,
+                                          (int32_t)w->X, (int32_t)w->Y, (int32_t)w->W, (int32_t)w->H,
+                                          active, M69_BTN_NONE, M69_BTN_NONE, w->Title);
+            LONG bw = (LONG)dm.BorderLeft;
+            LONG th_h = (LONG)dm.TitlebarHeight;
+            EngFillRect(w->X + bw, w->Y + th_h, w->W - bw * 2, w->H - th_h - bw, th->ClientBg);
+            EngDrawText(w->X + bw + 8, w->Y + th_h + 10, w->BodyLine1, th->ClientText, 0);
+            EngDrawText(w->X + bw + 8, w->Y + th_h + 26, w->BodyLine2, th->ClientText, 0);
+            EngDrawText(w->X + bw + 8, w->Y + th_h + 42, w->BodyLine3, th->ClientText, 0);
+        } else
+#endif
+        {
+            /* Soft drop shadow */
+            EngFillRect(w->X + 5, w->Y + 5, w->W, w->H, th->WindowShadow);
 
-        /* Window chrome & beveled highlight */
-        EngFillRect(w->X, w->Y, w->W, w->H, th->WindowFrameBg);
-        EngDrawRect(w->X, w->Y, w->W, w->H, th->WindowBorderDark);
-        EngFillRect(w->X + 1, w->Y + 1, w->W - 2, 1, th->WindowBorderLight);
-        EngFillRect(w->X + 1, w->Y + 1, 1, w->H - 2, th->WindowBorderLight);
+            /* Window chrome & beveled highlight */
+            EngFillRect(w->X, w->Y, w->W, w->H, th->WindowFrameBg);
+            EngDrawRect(w->X, w->Y, w->W, w->H, th->WindowBorderDark);
+            EngFillRect(w->X + 1, w->Y + 1, w->W - 2, 1, th->WindowBorderLight);
+            EngFillRect(w->X + 1, w->Y + 1, 1, w->H - 2, th->WindowBorderLight);
 
-        /* Horizontal Gradient Title Bar */
-        EngFillGradientH(w->X + 3, w->Y + 3, w->W - 6, 20,
-                         active ? th->TitleActiveLeft : th->TitleInactiveLeft,
-                         active ? th->TitleActiveRight : th->TitleInactiveRight);
-        EngDrawIcon16(w->X + 6, w->Y + 5, ApexIconComputer);
-        EngDrawTextFont(w->X + 26, w->Y + 6, w->Title, ApexFontUiBold, th->TitleText);
+            /* Horizontal Gradient Title Bar */
+            EngFillGradientH(w->X + 3, w->Y + 3, w->W - 6, 20,
+                             active ? th->TitleActiveLeft : th->TitleInactiveLeft,
+                             active ? th->TitleActiveRight : th->TitleInactiveRight);
+            EngDrawIcon16(w->X + 6, w->Y + 5, ApexIconComputer);
+            EngDrawTextFont(w->X + 26, w->Y + 6, w->Title, ApexFontUiBold, th->TitleText);
 
-        /* Close [X] button */
-        EngFillRect(w->X + w->W - 20, w->Y + 5, 15, 15, th->ButtonBg);
-        EngDrawRect(w->X + w->W - 20, w->Y + 5, 15, 15, th->WindowBorderDark);
-        EngDrawText(w->X + w->W - 15, w->Y + 9, "X", th->ButtonText, 0);
+            /* Close [X] button */
+            EngFillRect(w->X + w->W - 20, w->Y + 5, 15, 15, th->ButtonBg);
+            EngDrawRect(w->X + w->W - 20, w->Y + 5, 15, 15, th->WindowBorderDark);
+            EngDrawText(w->X + w->W - 15, w->Y + 9, "X", th->ButtonText, 0);
 
-        /* Client area */
-        EngFillRect(w->X + 5, w->Y + 26, w->W - 10, w->H - 31, th->ClientBg);
-        EngDrawRect(w->X + 5, w->Y + 26, w->W - 10, w->H - 31, th->WindowBorderDark);
-        EngDrawText(w->X + 12, w->Y + 36, w->BodyLine1, th->ClientText, 0);
-        EngDrawText(w->X + 12, w->Y + 52, w->BodyLine2, th->ClientText, 0);
-        EngDrawText(w->X + 12, w->Y + 68, w->BodyLine3, th->ClientText, 0);
+            /* Client area */
+            EngFillRect(w->X + 5, w->Y + 26, w->W - 10, w->H - 31, th->ClientBg);
+            EngDrawRect(w->X + 5, w->Y + 26, w->W - 10, w->H - 31, th->WindowBorderDark);
+            EngDrawText(w->X + 12, w->Y + 36, w->BodyLine1, th->ClientText, 0);
+            EngDrawText(w->X + 12, w->Y + 52, w->BodyLine2, th->ClientText, 0);
+            EngDrawText(w->X + 12, w->Y + 68, w->BodyLine3, th->ClientText, 0);
+        }
     }
 
     /* 3. Branded Taskbar with Accent Top Line, Start Button & Active Theme Badge */
@@ -699,7 +751,18 @@ void Win32kCompositeDesktop(void) {
     if (hw_fb) {
         EngPresentFrame(hw_fb);
     }
-    draw_cursor(cur_mx, cur_my, th->AccentColor);
+#ifdef __x86_64__
+    if (M69CursorGetActive() != 0ULL) {
+        int32_t dx = 0, dy = 0, dw = 0, dh = 0;
+        if (!M69CursorCompositeToBuffer(vm->Framebuffer, (int32_t)vm->Width, (int32_t)vm->Height,
+                                        (int32_t)cur_mx, (int32_t)cur_my, &dx, &dy, &dw, &dh)) {
+            draw_cursor(cur_mx, cur_my, th->AccentColor);
+        }
+    } else
+#endif
+    {
+        draw_cursor(cur_mx, cur_my, th->AccentColor);
+    }
     g_LastCursorX = cur_mx;
     g_LastCursorY = cur_my;
 }

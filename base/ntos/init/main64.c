@@ -33,6 +33,8 @@
 #include "apex_m66.h"
 #include "apex_m67.h"
 #include "apex_m68.h"
+#include "apex_m69.h"
+#include "paragon_xcursor.h"
 #include "apex_klog.h"
 #include "apex_fbcon.h"
 #include "apex_csprng.h"
@@ -2330,6 +2332,96 @@ static void run_prompt64(void) {
         } else if (str_eq(line, "m68-selftest")) {
             if (!M68RunKernelSelftest()) {
                 Hal64Puts("[M68_KERNEL_SELFTEST] FAIL\n");
+            }
+        } else if (str_eq(line, "m69-selftest")) {
+            static uint32_t m69_atlas[M69_DECO_MAX_ATLAS_BYTES / 4U];
+            static uint32_t m69_cur_px[24 * 24];
+            static uint8_t  m69_xcur_blob[4096];
+            BOOLEAN ok = TRUE;
+            M69Initialize();
+            for (uint32_t p = M69_DECO_PRESET_BREEZE_LIGHT; p <= M69_DECO_PRESET_CLASSIC_NT; ++p) {
+                M69_DECO_METRICS dm;
+                if (ParagonDecoLoadBuiltinPreset(p, &dm) != STATUS_SUCCESS ||
+                    ParagonDecoBakeAtlas(&dm, m69_atlas, (uint32_t)sizeof(m69_atlas)) != STATUS_SUCCESS ||
+                    ParagonDecoSetAtlas(&dm, m69_atlas, dm.AtlasWidth * dm.AtlasHeight * 4U) != STATUS_SUCCESS) {
+                    ok = FALSE;
+                }
+            }
+            for (uint32_t y = 0U; y < 24U; ++y) {
+                for (uint32_t x = 0U; x < 24U; ++x) {
+                    m69_cur_px[y * 24U + x] = (x <= y && y < 20U) ? 0xCC3DAEE9U : 0x00000000U;
+                }
+            }
+            SIZE_T blob_len = ParagonXcursorEncodeSingle(m69_xcur_blob, sizeof(m69_xcur_blob),
+                                                         24U, 24U, 24U, 2U, 2U, 50U, m69_cur_px);
+            if (blob_len == 0U) ok = FALSE;
+            PARAGON_XCURSOR_IMAGE ximg;
+            if (ok && (ParagonXcursorParse(m69_xcur_blob, blob_len, 24U, &ximg) != STATUS_SUCCESS || ximg.FrameCount != 1U)) {
+                ok = FALSE;
+            }
+            uint64_t hcur = 0ULL;
+            if (ok && (M69CursorCreate(6901U, ximg.Frames[0].Width, ximg.Frames[0].Height,
+                                       ximg.Frames[0].HotspotX, ximg.Frames[0].HotspotY,
+                                       ximg.Frames[0].DelayMs, ximg.Frames[0].Pixels, &hcur) != STATUS_SUCCESS ||
+                       M69CursorSetActive(6901U, hcur) != STATUS_SUCCESS)) {
+                ok = FALSE;
+            }
+            ParagonXcursorFree(&ximg);
+            if (ok) {
+                M69_TRAY_NOTIFY_REQ tr;
+                for (uint32_t i = 0U; i < sizeof(tr); ++i) ((uint8_t *)&tr)[i] = 0U;
+                tr.Message = M69_NIM_ADD; tr.Flags = M69_NIF_ICON | M69_NIF_TIP;
+                tr.Hwnd = 0x00016901ULL; tr.UID = 1U; tr.HIcon = hcur;
+                tr.Tip[0] = 'O'; tr.Tip[1] = 'K'; tr.Tip[2] = '\0';
+                (void)M69TraySubscribe(0x00010001ULL, TRUE);
+                if (M69TrayNotify(6901U, &tr) != STATUS_SUCCESS) ok = FALSE;
+                M69_TRAY_EVENT tev;
+                if (M69TrayDequeueEvent(&tev) != STATUS_SUCCESS || tev.EventType != M69_TRAY_EVT_ADD) ok = FALSE;
+                uint32_t cleaned = M69CleanupProcess(6901U);
+                if (cleaned != 2U) ok = FALSE;
+                if (M69TrayDequeueEvent(&tev) != STATUS_SUCCESS || tev.EventType != M69_TRAY_EVT_DELETE) ok = FALSE;
+            }
+            ParagonDecoResetDefault();
+            M69_SUBSYS_STATS st;
+            M69GetStats(&st);
+            if (st.DecoAtlasBytesLive != 0U || st.CursorBytesLive != 0U || st.TrayBytesLive != 0U) ok = FALSE;
+            Hal64Puts("[M69_KERNEL_SELFTEST] ");
+            Hal64Puts(ok ? "PASS" : "FAIL");
+            Hal64Puts(" pd69="); Hal64PrintDec(st.DecoAtlasBytesLive);
+            Hal64Puts(" cr69="); Hal64PrintDec(st.CursorBytesLive);
+            Hal64Puts(" tr69="); Hal64PrintDec(st.TrayBytesLive);
+            Hal64Puts("\n");
+        } else if (str_eq(line, "m69-preset-light") || str_eq(line, "m69-preset-dark") || str_eq(line, "m69-preset-classic")) {
+            static uint32_t m69_atlas[M69_DECO_MAX_ATLAS_BYTES / 4U];
+            static uint32_t m69_cur_px[24 * 24];
+            uint32_t pid_preset = str_eq(line, "m69-preset-dark") ? M69_DECO_PRESET_BREEZE_DARK
+                                : (str_eq(line, "m69-preset-classic") ? M69_DECO_PRESET_CLASSIC_NT : M69_DECO_PRESET_BREEZE_LIGHT);
+            M69_DECO_METRICS dm;
+            if (ParagonDecoLoadBuiltinPreset(pid_preset, &dm) == STATUS_SUCCESS &&
+                ParagonDecoBakeAtlas(&dm, m69_atlas, (uint32_t)sizeof(m69_atlas)) == STATUS_SUCCESS &&
+                ParagonDecoSetAtlas(&dm, m69_atlas, dm.AtlasWidth * dm.AtlasHeight * 4U) == STATUS_SUCCESS) {
+                for (uint32_t y = 0U; y < 24U; ++y) {
+                    for (uint32_t x = 0U; x < 24U; ++x) {
+                        m69_cur_px[y * 24U + x] = (x == 0U && y < 18U) ? 0xFF10141AU
+                            : ((x < y && y < 17U) ? ((x + 1U == y) ? 0xFF10141AU : 0xF0FFFFFFU) : 0x00000000U);
+                    }
+                }
+                static BOOLEAN m69_demo_wnds = FALSE;
+                if (!m69_demo_wnds) {
+                    HWND w1 = Win32kCreateWindow("Qt5 Widget Window", 280, 140, 340, 220, 0);
+                    Win32kSetWindowTextLines(w1, "paragon-deco inactive frame", "32-bpp premultiplied ARGB atlas", "Zero Ring 0 SVG/XML/FP/SSE");
+                    HWND w2 = Win32kCreateWindow("Paragon Win32 App", 80, 70, 330, 210, 0);
+                    Win32kSetWindowTextLines(w2, "paragon-deco active frame", "ARGB HCURSOR + Shell_NotifyIcon", "M69 Styling Floor Active");
+                    m69_demo_wnds = TRUE;
+                }
+                uint64_t hc = 0ULL;
+                if (M69CursorCreate(0U, 24U, 24U, 0U, 0U, 0U, m69_cur_px, &hc) == STATUS_SUCCESS) {
+                    (void)M69CursorSetActive(0U, hc);
+                }
+                Win32kCompositeDesktop();
+                Hal64Puts("[M69_PRESET] APPLIED name="); Hal64Puts(dm.Name); Hal64Puts("\n");
+            } else {
+                Hal64Puts("[M69_PRESET] FAIL\n");
             }
         } else if (str_eq(line, "kpcr")) {
             PKPCR64 pcr = KeGetPcr64();
