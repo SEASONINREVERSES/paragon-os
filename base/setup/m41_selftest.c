@@ -252,9 +252,9 @@ static void m41_logo_plot(void *ctx, int32_t x, int32_t y, uint32_t w, uint32_t 
     M41_LOGO_CNT *c = (M41_LOGO_CNT *)ctx;
     uint32_t n = w * h;
     c->Pixels += n;
-    if (rgb == 0x0010713BU) c->Green += n;
-    else if (rgb == 0x00000000U) c->Black += n;
-    else if (rgb == 0x00FFFFFFU) c->White += n;
+    if (rgb == 0x0010713BU || rgb == 0x001D4ED8U || rgb == 0x0038BDF8U) c->Green += n;
+    else if (rgb == 0x00000000U || rgb == 0x000F172AU) c->Black += n;
+    else if (rgb == 0x00FFFFFFU || rgb == 0x00F8FAFCU) c->White += n;
 }
 
 static BOOLEAN m41_test_sparse_contracts(void) {
