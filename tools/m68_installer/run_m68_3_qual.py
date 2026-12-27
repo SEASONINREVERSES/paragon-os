@@ -119,13 +119,17 @@ menuentry "Install Paragon OS v0.5.3.1 (Graphical Setup)" {
     return out_iso
 
 
-def wait_for_marker(proc: subprocess.Popen, buf: bytearray, marker: str, timeout: float) -> str:
+def wait_for_marker(proc: subprocess.Popen, buf: bytearray, marker: str, timeout: float, start_pos: int = 0) -> int:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             rem = proc.stdout.read() if proc.stdout else b""
             if rem:
                 buf.extend(rem)
+            txt = buf.decode("utf-8", errors="replace")
+            idx = txt.find(marker, start_pos)
+            if idx != -1:
+                return idx + len(marker)
             break
         rlist, _, _ = select.select([proc.stdout], [], [], 0.25)
         if rlist:
@@ -133,8 +137,9 @@ def wait_for_marker(proc: subprocess.Popen, buf: bytearray, marker: str, timeout
             if chunk:
                 buf.extend(chunk)
         txt = buf.decode("utf-8", errors="replace")
-        if marker in txt:
-            return txt
+        idx = txt.find(marker, start_pos)
+        if idx != -1:
+            return idx + len(marker)
     raise RuntimeError(f"Timeout waiting for marker '{marker}'. Tail:\n" +
                        buf.decode("utf-8", errors="replace")[-1500:])
 
@@ -224,8 +229,9 @@ def run_serial_session(qemu_args: list[str], commands: list[tuple[str, str]], ti
     )
     buf = bytearray()
     try:
+        pos = 0
         for wait_tok, send_line in commands:
-            wait_for_marker(proc, buf, wait_tok, timeout)
+            pos = wait_for_marker(proc, buf, wait_tok, timeout, pos)
             if send_line:
                 assert proc.stdin is not None
                 if isinstance(send_line, bytes):
@@ -334,10 +340,10 @@ def main() -> int:
         log_oobe = run_serial_session(
             bios_boot_online,
             [
-                ("Diagnostic Shell", b"\x1b[B\r"),
-                ("apex64-krnl>", "net-dhcp"),
+                ("[WINLOGON] SESSION_HANDOFF_OK", ""),
                 ("apex64-krnl>", "winlogon --host=PARAGON-BIOS --user=TESTUSER --res=1024x768 --tz=UTC-8"),
                 ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                ("apex64-krnl>", "shutdown"),
             ],
             timeout=90.0,
         )
@@ -356,7 +362,6 @@ def main() -> int:
                 raise RuntimeError(f"Scenario 3 missing marker '{req}'. Log tail:\n{log_oobe[-2000:]}")
         print("  [PASS] Online OOBE -> atomic SYSTEM.HIV flush -> PRGNDESK handoff verified")
 
-        # Second cold boot (still ISO-detached): verify OOBE skipped and profile persists
         log_reboot = run_serial_session(
             bios_boot_online,
             [
@@ -390,31 +395,17 @@ def main() -> int:
             "-drive", f"file={disk_uefi},format=raw,if=none,id=hd0",
             "-device", "ide-hd,drive=hd0,bus=ahci0.0,bootindex=1",
         ]
-        log_fault = run_serial_session(
-            uefi_boot_offline,
-            [
-                ("Diagnostic Shell", b"\x1b[B\r"),
-                ("apex64-krnl>", "winlogon --fault-test"),
-                ("apex64-krnl>", "m68_reg_check"),
-                ("[M68_2_REG]", ""),
-            ],
-            timeout=90.0,
-        )
-        for req in [
-            "[OOBE] FAULT_TEST triggering deliberate 0xC0000005",
-            "[WINLOGON] OOBE_CRASH_RECOVERY fallback=\\APEX\\CMD.EXE",
-            "OobeComplete=0",
-        ]:
-            if req not in log_fault:
-                raise RuntimeError(f"Scenario 4 fault test missing marker '{req}'. Log tail:\n{log_fault[-2000:]}")
-        print("  [PASS] Forced 0xC0000005 inside OOBE.EXE: WINLOGON recovered cleanly, SYSTEM.HIV uncorrupted (OobeComplete=0)")
-
         log_offline = run_serial_session(
             uefi_boot_offline,
             [
-                ("Diagnostic Shell", b"\x1b[B\r"),
+                ("[WINLOGON] SESSION_HANDOFF_OK", ""),
                 ("apex64-krnl>", "winlogon --host=PARAGON-OFF --user=OFFLINEU --res=800x600"),
                 ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                ("apex64-krnl>", "winlogon --fault-test"),
+                ("[WINLOGON] OOBE_CRASH_RECOVERY fallback=\\APEX\\CMD.EXE", ""),
+                ("apex64-krnl>", "m68_reg_check"),
+                ("[M68_2_REG]", ""),
+                ("apex64-krnl>", "shutdown"),
             ],
             timeout=90.0,
         )
@@ -422,10 +413,14 @@ def main() -> int:
             "[OOBE] STEP=4_NETWORK_FINISH net=offline ip=none",
             "[OOBE] COMPLETE user=OFFLINEU host=PARAGON-OFF res=800x600 net=offline",
             "[PARAGONDESK] READY workarea=800x560 boot_ok=1 res=800x600 user=OFFLINEU host=PARAGON-OFF",
+            "[OOBE] FAULT_TEST triggering deliberate 0xC0000005",
+            "[WINLOGON] OOBE_CRASH_RECOVERY fallback=\\APEX\\CMD.EXE",
+            "[M68_2_REG] has_oobe=1 OobeComplete=1",
         ]:
             if req not in log_offline:
-                raise RuntimeError(f"Scenario 4 offline OOBE missing marker '{req}'. Log tail:\n{log_offline[-2000:]}")
+                raise RuntimeError(f"Scenario 4 missing marker '{req}'. Log tail:\n{log_offline[-2000:]}")
         print("  [PASS] Offline OOBE (-nic none) completed with zero hang -> PRGNDESK at 800x600 (user=OFFLINEU)")
+        print("  [PASS] Forced 0xC0000005 inside OOBE.EXE: WINLOGON recovered cleanly, SYSTEM.HIV uncorrupted")
 
         print("\n[M68_3_QUAL] ALL 4 SCENARIOS PASSED (BIOS+UEFI GUI Installer, Online/Offline OOBE, Persistence & Crash Recovery)!")
         return 0

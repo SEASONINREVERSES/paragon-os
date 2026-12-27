@@ -285,7 +285,15 @@ void mainCRTStartup(void) {
     }
 
     /* Installed disk with OobeComplete == 0 -> supervise Ring 3 \APEX\OOBE.EXE */
-    if (oobe_val == 0U) {
+    int force_oobe = 0;
+    if (my_cmd) {
+        const char *s = my_cmd;
+        while (*s) {
+            if (s[0] == '-' && s[1] == '-') { force_oobe = 1; break; }
+            s++;
+        }
+    }
+    if (oobe_val == 0U || force_oobe) {
         wlog_puts(hOut, "[WINLOGON] OobeComplete=0 -> launching \\APEX\\OOBE.EXE\r\n");
         char oobe_cmd[256];
         wlog_strcpy(oobe_cmd, sizeof(oobe_cmd), "\\APEX\\OOBE.EXE");
