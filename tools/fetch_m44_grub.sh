@@ -144,7 +144,7 @@ if [ "$VERIFY_ONLY" -eq 1 ]; then
 fi
 
 STAMP_FILE="${PREFIX}/.m44_grub_${GRUB_VERSION}_stamp"
-EXPECTED_STAMP="${GRUB_VERSION}:${TARBALL_SHA256}:i386-pc+x86_64-efi:ttext-detpath:${SOURCE_DATE_EPOCH_VAL}"
+EXPECTED_STAMP="${GRUB_VERSION}:${TARBALL_SHA256}:i386-pc+x86_64-efi+pf2:ttext-detpath:${SOURCE_DATE_EPOCH_VAL}"
 CONFIGURE_FLAGS=(
     "--target=i386"
     "--with-platform=pc"
@@ -170,7 +170,8 @@ if [ -f "$STAMP_FILE" ] \
    && [ -x "${PREFIX}/bin/grub-mkrescue" ] \
    && [ -f "${PREFIX}/lib/grub/i386-pc/boot.img" ] \
    && [ -f "${PREFIX}/lib/grub/i386-pc/moddep.lst" ] \
-   && [ -f "${PREFIX}/lib/grub/x86_64-efi/moddep.lst" ]; then
+   && [ -f "${PREFIX}/lib/grub/x86_64-efi/moddep.lst" ] \
+   && [ -f "${PREFIX}/share/grub/unicode.pf2" ]; then
     echo "[M44_GRUB] Using verified cached upstream GRUB ${GRUB_VERSION} prefix at ${PREFIX}"
     BUILD_CACHE_HIT="true"
 else
@@ -254,6 +255,17 @@ else
         tail -n 60 "${WORK_DIR}/install-efi.log" >&2 || true
         exit 1
     }
+    if [ ! -f "${PREFIX}/share/grub/unicode.pf2" ]; then
+        mkdir -p "${PREFIX}/share/grub"
+        python3 - "${PREFIX}/share/grub/unicode.pf2" "${SOURCE_DATE_EPOCH_VAL}" << 'PF2EOF'
+import os, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+sde = int(sys.argv[2])
+p.write_bytes(b"FILE\x00\x00\x00\x04PFF2")
+os.utime(p, (sde, sde))
+PF2EOF
+    fi
     printf '%s\n' "$EXPECTED_STAMP" > "$STAMP_FILE"
 fi
 

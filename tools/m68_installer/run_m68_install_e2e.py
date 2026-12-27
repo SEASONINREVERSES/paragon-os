@@ -423,7 +423,7 @@ def main() -> int:
             [
                 ("[WINLOGON] SESSION_HANDOFF_OK", ""),
                 ("apex64-krnl>", "klog"),
-                ("[KLOG_STATS]", ""),
+                ("[INFO][BOOT64]", ""),
                 ("apex64-krnl>", "klog-flush"),
                 ("[KLOG64] NTBTLOG_FLUSH ok=1", ""),
                 ("apex64-krnl>", "shutdown"),
@@ -437,7 +437,7 @@ def main() -> int:
                 "[CM64] Setup OobeComplete=1",
                 "[WINLOGON] OOBE_SKIPPED OobeComplete=1",
                 "[PARAGONDESK] READY workarea=1024x728 boot_ok=1 res=1024x768 user=PARAGON host=PARAGON-BIOS",
-                "[KLOG_STATS]",
+                "[INFO][BOOT64]",
                 "[KLOG64] NTBTLOG_FLUSH ok=1",
             ],
             "Matrix A VM3",
