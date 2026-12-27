@@ -856,6 +856,9 @@ def build_iso(
         res = subprocess.run(
             [
                 mkrescue,
+                "--fonts=",
+                "--themes=",
+                "--locales=",
                 "-o", str(out_iso),
                 str(iso_root),
                 "--",
