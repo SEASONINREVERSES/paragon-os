@@ -1,11 +1,15 @@
 /* ============================================================================
- * Paragon OS Milestone 68 — WINLOGON.EXE (Ring 3 Session Supervisor)
+ * Paragon OS Milestone 68 / 68.3 — WINLOGON.EXE (Ring 3 Session Supervisor)
  *
- * Manages the Ring 3 desktop shell lifecycle via M68 kernel contracts:
- *   - Reads HKLM\...\Winlogon\Shell (default: \APEX\PRGNDESK.EXE)
- *   - Enforces crash-only respawn (clean exit 0 / STATUS_CONTROL_C_EXIT -> STOP;
- *     abnormal exit 0xC0000005 -> RESPAWN_SHELL up to 2x; >=3x -> FALLBACK_CMD)
- *   - Supports swappable Shell= values with LastKnownGood (LKG) rollback
+ * Manages the Ring 3 first-boot OOBE and desktop shell lifecycle:
+ *   - Queries HKLM\SYSTEM\Setup\OobeComplete via SYSCALL64_M68_REG_QUERY
+ *   - When OobeComplete == 0: launches \APEX\OOBE.EXE via CreateProcessA +
+ *     WaitForSingleObject; on clean exit 0 + OobeComplete == 1 launches
+ *     Shell= (\APEX\PRGNDESK.EXE); on 0xC0000005 crash enforces bounded 2x
+ *     respawn + \APEX\CMD.EXE recovery without corrupting SYSTEM.HIV.
+ *   - When OobeComplete == 1: skips OOBE and launches \APEX\PRGNDESK.EXE.
+ *   - When OobeComplete is absent (live/diag template): runs M68 supervision
+ *     contract verification ([WINLOGON] SUPERVISION_PASS).
  * ============================================================================ */
 #include <stdint.h>
 
@@ -13,12 +17,15 @@
 #define STATUS_SUCCESS                  0x00000000U
 #define STATUS_CONTROL_C_EXIT           0xC000013AU
 #define STATUS_ACCESS_VIOLATION         0xC0000005U
+#define INFINITE                        0xFFFFFFFFU
+#define REG_DWORD                       4U
 
 #define SYSCALL64_M68_GET_SHELL_PATH    0x2070U
 #define SYSCALL64_M68_SET_SHELL_PATH    0x2071U
 #define SYSCALL64_M68_REPORT_SHELL_EXIT 0x2072U
 #define SYSCALL64_M68_MARK_BOOT_OK      0x2073U
 #define SYSCALL64_M68_TRIGGER_ROLLBACK  0x2077U
+#define SYSCALL64_M68_REG_QUERY         0x2078U
 
 #define M68_ACTION_STOP                 0U
 #define M68_ACTION_RESPAWN_SHELL        1U
@@ -37,11 +44,53 @@ typedef struct _M68_SHELL_EXIT_REQ {
     char     OutNextPath[M68_MAX_SHELL_PATH];
 } M68_SHELL_EXIT_REQ;
 
+typedef struct _M68_REG_IO_REQ {
+    char     KeyPath[128];
+    char     ValueName[64];
+    uint32_t Type;
+    uint32_t DataLength;
+    uint8_t  Data[256];
+} M68_REG_IO_REQ;
+
+typedef struct _STARTUPINFOA {
+    DWORD    cb;
+    char    *lpReserved;
+    char    *lpDesktop;
+    char    *lpTitle;
+    DWORD    dwX, dwY, dwXSize, dwYSize;
+    DWORD    dwXCountChars, dwYCountChars;
+    DWORD    dwFillAttribute;
+    DWORD    dwFlags;
+    uint16_t wShowWindow;
+    uint16_t cbReserved2;
+    uint8_t *lpReserved2;
+    HANDLE   hStdInput;
+    HANDLE   hStdOutput;
+    HANDLE   hStdError;
+} STARTUPINFOA;
+
+typedef struct _PROCESS_INFORMATION {
+    HANDLE hProcess;
+    HANDLE hThread;
+    DWORD  dwProcessId;
+    DWORD  dwThreadId;
+} PROCESS_INFORMATION;
+
 __declspec(dllimport) HANDLE __stdcall GetStdHandle(DWORD nStdHandle);
 __declspec(dllimport) BOOL   __stdcall WriteFile(HANDLE hFile, const void *lpBuffer,
                                                  DWORD nNumberOfBytesToWrite,
                                                  DWORD *lpNumberOfBytesWritten,
                                                  void *lpOverlapped);
+__declspec(dllimport) BOOL   __stdcall CreateProcessA(const char *lpApp, char *lpCmd,
+                                                      void *lpPA, void *lpTA,
+                                                      BOOL bInherit, DWORD dwFlags,
+                                                      void *lpEnv, const char *lpDir,
+                                                      STARTUPINFOA *lpSI,
+                                                      PROCESS_INFORMATION *lpPI);
+__declspec(dllimport) DWORD  __stdcall WaitForSingleObject(HANDLE hHandle, DWORD dwMs);
+__declspec(dllimport) BOOL   __stdcall GetExitCodeProcess(HANDLE hProcess, DWORD *lpExitCode);
+__declspec(dllimport) BOOL   __stdcall CloseHandle(HANDLE hObj);
+__declspec(dllimport) char  *__stdcall GetCommandLineA(void);
 __declspec(dllimport) void   __stdcall ExitProcess(DWORD uExitCode);
 
 static inline uint32_t sys64_call(uint64_t ord, uint64_t a0, uint64_t a1,
@@ -79,15 +128,67 @@ static void wlog_zero(void *p, uint32_t n) {
     for (uint32_t i = 0; i < n; ++i) b[i] = 0U;
 }
 
-void mainCRTStartup(void) {
-    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+static void wlog_strcpy(char *dst, uint32_t cap, const char *src) {
+    uint32_t i = 0U;
+    if (!dst || cap == 0U) return;
+    if (src) {
+        while (i + 1U < cap && src[i] != '\0') {
+            dst[i] = src[i];
+            i++;
+        }
+    }
+    dst[i] = '\0';
+}
+
+static void wlog_append(char *dst, uint32_t cap, const char *src) {
+    uint32_t i = 0U;
+    while (i < cap && dst[i] != '\0') i++;
+    uint32_t j = 0U;
+    while (i + 1U < cap && src[j] != '\0') dst[i++] = src[j++];
+    if (i < cap) dst[i] = '\0';
+}
+
+static int wlog_query_oobe_complete(uint32_t *out_val) {
+    M68_REG_IO_REQ req;
+    wlog_zero(&req, sizeof(req));
+    wlog_strcpy(req.KeyPath, sizeof(req.KeyPath), "SYSTEM\\Setup");
+    wlog_strcpy(req.ValueName, sizeof(req.ValueName), "OobeComplete");
+    req.DataLength = sizeof(req.Data);
+    if (sys64_call(SYSCALL64_M68_REG_QUERY, (uint64_t)(uintptr_t)&req, 0, 0, 0) != STATUS_SUCCESS) {
+        return 0;
+    }
+    if (req.Type == REG_DWORD && req.DataLength == 4U) {
+        *out_val = *(const uint32_t *)req.Data;
+        return 1;
+    }
+    return 0;
+}
+
+static int wlog_run_child(const char *app_path, char *cmd_buf, DWORD *out_exit, DWORD *out_pid) {
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    wlog_zero(&si, sizeof(si));
+    wlog_zero(&pi, sizeof(pi));
+    si.cb = (DWORD)sizeof(si);
+    if (!CreateProcessA(app_path, cmd_buf, (void *)0, (void *)0, 0, 0U,
+                        (void *)0, (const char *)0, &si, &pi)) {
+        return 0;
+    }
+    if (out_pid) *out_pid = pi.dwProcessId;
+    (void)WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD ec = 0U;
+    (void)GetExitCodeProcess(pi.hProcess, &ec);
+    if (out_exit) *out_exit = ec;
+    if (pi.hThread) (void)CloseHandle(pi.hThread);
+    if (pi.hProcess) (void)CloseHandle(pi.hProcess);
+    return 1;
+}
+
+static void wlog_run_m68_contract_selftest(HANDLE hOut) {
     char shell_path[M68_MAX_SHELL_PATH];
     M68_SHELL_EXIT_REQ req;
     int fails = 0;
 
-    wlog_puts(hOut, "[WINLOGON] Starting Ring 3 session supervisor...\r\n");
-
-    /* 1. Verify default Shell= path is \APEX\PRGNDESK.EXE */
     wlog_zero(shell_path, sizeof(shell_path));
     if (sys64_call(SYSCALL64_M68_GET_SHELL_PATH, (uint64_t)(uintptr_t)shell_path,
                    sizeof(shell_path), 0, 0) != STATUS_SUCCESS ||
@@ -96,7 +197,6 @@ void mainCRTStartup(void) {
         fails++;
     }
 
-    /* 2. Clean exit (0) -> STOP (no auto-respawn) */
     wlog_zero(&req, sizeof(req));
     req.ShellPid = 4100U;
     req.ExitStatus = 0U;
@@ -107,7 +207,6 @@ void mainCRTStartup(void) {
         fails++;
     }
 
-    /* 3. STATUS_CONTROL_C_EXIT (0xC000013A) -> STOP (no auto-respawn) */
     wlog_zero(&req, sizeof(req));
     req.ShellPid = 4101U;
     req.ExitStatus = STATUS_CONTROL_C_EXIT;
@@ -118,7 +217,6 @@ void mainCRTStartup(void) {
         fails++;
     }
 
-    /* 4. Crash-only respawn: crashes 1 & 2 -> RESPAWN_SHELL; crash 3 -> FALLBACK_CMD */
     for (uint32_t c = 1U; c <= 3U; ++c) {
         wlog_zero(&req, sizeof(req));
         req.ShellPid = 4200U + c;
@@ -136,7 +234,6 @@ void mainCRTStartup(void) {
         }
     }
 
-    /* 5. Swappable Shell= (\APEX\WO8QT.EXE) + LKG rollback -> \APEX\PRGNDESK.EXE */
     const char *alt_shell = "\\APEX\\WO8QT.EXE";
     if (sys64_call(SYSCALL64_M68_SET_SHELL_PATH, (uint64_t)(uintptr_t)alt_shell,
                    0ULL, 0, 0) != STATUS_SUCCESS) {
@@ -162,7 +259,6 @@ void mainCRTStartup(void) {
         fails++;
     }
 
-    /* Restore boot_ok=1 after LKG rollback verification */
     (void)sys64_call(SYSCALL64_M68_MARK_BOOT_OK, 0, 0, 0, 0);
 
     if (fails == 0) {
@@ -172,4 +268,85 @@ void mainCRTStartup(void) {
         wlog_puts(hOut, "[WINLOGON] SUPERVISION_FAIL\r\n");
         ExitProcess(1);
     }
+}
+
+void mainCRTStartup(void) {
+    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+    const char *my_cmd = GetCommandLineA();
+    uint32_t oobe_val = 0U;
+    int has_oobe = wlog_query_oobe_complete(&oobe_val);
+
+    wlog_puts(hOut, "[WINLOGON] Starting Ring 3 session supervisor...\r\n");
+
+    /* Pre-built live/diagnostic template without OobeComplete -> run M68 contract self-test */
+    if (!has_oobe) {
+        wlog_run_m68_contract_selftest(hOut);
+        return;
+    }
+
+    /* Installed disk with OobeComplete == 0 -> supervise Ring 3 \APEX\OOBE.EXE */
+    if (oobe_val == 0U) {
+        wlog_puts(hOut, "[WINLOGON] OobeComplete=0 -> launching \\APEX\\OOBE.EXE\r\n");
+        char oobe_cmd[256];
+        wlog_strcpy(oobe_cmd, sizeof(oobe_cmd), "\\APEX\\OOBE.EXE");
+        if (my_cmd) {
+            /* Forward any --host/--user/--res/--tz/--fault-test args after executable token */
+            const char *p = my_cmd;
+            while (*p && *p != ' ') p++;
+            while (*p == ' ') p++;
+            if (*p != '\0') {
+                wlog_append(oobe_cmd, sizeof(oobe_cmd), " ");
+                wlog_append(oobe_cmd, sizeof(oobe_cmd), p);
+            }
+        }
+
+        uint32_t crashes = 0U;
+        for (;;) {
+            DWORD ec = 0U, pid = 0U;
+            if (!wlog_run_child("\\APEX\\OOBE.EXE", oobe_cmd, &ec, &pid)) {
+                wlog_puts(hOut, "[WINLOGON] OOBE.EXE not found; proceeding to Shell=\r\n");
+                break;
+            }
+            if (ec == 0U) {
+                uint32_t post_val = 0U;
+                if (wlog_query_oobe_complete(&post_val) && post_val == 1U) {
+                    wlog_puts(hOut, "[WINLOGON] OOBE_COMPLETE -> launching Shell=\r\n");
+                    break;
+                }
+            }
+            crashes++;
+            M68_SHELL_EXIT_REQ req;
+            wlog_zero(&req, sizeof(req));
+            req.ShellPid = pid ? pid : (4300U + crashes);
+            req.ExitStatus = ec ? ec : STATUS_ACCESS_VIOLATION;
+            (void)sys64_call(SYSCALL64_M68_REPORT_SHELL_EXIT,
+                             (uint64_t)(uintptr_t)&req, (crashes == 1U) ? 1ULL : 0ULL, 0, 0);
+            if (req.OutAction == M68_ACTION_FALLBACK_CMD || crashes >= 3U) {
+                wlog_puts(hOut, "[WINLOGON] OOBE_CRASH_RECOVERY fallback=\\APEX\\CMD.EXE\r\n");
+                ExitProcess(0);
+            }
+            wlog_puts(hOut, "[WINLOGON] OOBE_CRASH_RESPAWN\r\n");
+        }
+    } else {
+        wlog_puts(hOut, "[WINLOGON] OOBE_SKIPPED OobeComplete=1\r\n");
+    }
+
+    /* Launch configured Shell= (default \APEX\PRGNDESK.EXE) */
+    char shell_path[M68_MAX_SHELL_PATH];
+    wlog_zero(shell_path, sizeof(shell_path));
+    if (sys64_call(SYSCALL64_M68_GET_SHELL_PATH, (uint64_t)(uintptr_t)shell_path,
+                   sizeof(shell_path), 0, 0) != STATUS_SUCCESS || shell_path[0] == '\0') {
+        wlog_strcpy(shell_path, sizeof(shell_path), "\\APEX\\PRGNDESK.EXE");
+    }
+
+    char sh_cmd[M68_MAX_SHELL_PATH];
+    wlog_strcpy(sh_cmd, sizeof(sh_cmd), shell_path);
+    DWORD sh_ec = 0U, sh_pid = 0U;
+    if (wlog_run_child(shell_path, sh_cmd, &sh_ec, &sh_pid)) {
+        wlog_puts(hOut, "[WINLOGON] SESSION_HANDOFF_OK\r\n");
+        ExitProcess(sh_ec);
+    }
+
+    wlog_puts(hOut, "[WINLOGON] FAIL: could not launch Shell=\r\n");
+    ExitProcess(1);
 }

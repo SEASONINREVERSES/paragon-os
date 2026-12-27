@@ -208,6 +208,7 @@ def collect_repo_payload(
         "WINLOGON.EXE",
         "PRGNDESK.EXE",
         "OOBE.EXE",
+        "OOBE.EXE",
         "FONTS.PAK",
         "ICONS.PAK",
     ]

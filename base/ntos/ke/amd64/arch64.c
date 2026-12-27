@@ -3822,6 +3822,10 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
             case SYSCALL64_M68_REPORT_CRASH:
             case SYSCALL64_M68_QUERY_STATS:
             case SYSCALL64_M68_TRIGGER_ROLLBACK:
+            case SYSCALL64_M68_REG_QUERY:
+            case SYSCALL64_M68_REG_SET:
+            case SYSCALL64_M68_REG_FLUSH:
+            case SYSCALL64_M68_SET_DISPLAY_MODE:
                 return Sys64DispatchM68(ordinal, a0, a1, a2, a3);
             default:
                 return STATUS_INVALID_SYSTEM_SERVICE;

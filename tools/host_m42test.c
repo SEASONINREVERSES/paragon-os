@@ -10,7 +10,7 @@
  *   - Truthful error copy with zero bitmap-font overflow on pre-write, mid-write,
  *     Stage 5 pre-activate, Stage 6a/6b 89-char activate, and Stage 6c 82-char
  *     MBR read-back failure (0 cleanup writes)
- *   - Official Ape X logo pixels in M33 GDI framebuffer (0x9C3D7EE6)
+ *   - Official Paragon OS P-monogram logo pixels in M33 GDI framebuffer (0x11AC1666)
  *   - External fsck.fat -n -v, e2fsck -fn (when installed)
  *   - 0-leak tracked host pool accounting (compatible with ASan+UBSan)
  * ============================================================================ */

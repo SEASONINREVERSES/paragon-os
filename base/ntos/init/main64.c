@@ -288,6 +288,9 @@ static void run_install_media_verify64(void) {
     Hal64PrintDec(verified);
     Hal64Puts(" status=PASS\n");
     Hal64Puts("[M68_1_INSTALL_MEDIA] VERIFY_COMPLETE\n");
+    if (cmdline_has_token(g_BootCmdline64, "apex_gui=1")) {
+        (void)M68GuiInstallerRun(is_uefi);
+    }
 }
 
 static ULONG verify_release_runtime_files64(void) {
@@ -2121,6 +2124,9 @@ static void run_prompt64(void) {
             Hal64Puts(" Select="); Hal64PrintDec(cur_s); Hal64PutChar('/');
             Hal64PrintDec(def_s); Hal64PutChar('/'); Hal64PrintDec(lkg_s);
             Hal64Puts("\n");
+        } else if (str_eq(line, "m68_gui_install")) {
+            BOOLEAN is_uefi = (g_Mb2Info64.Valid && g_Mb2Info64.HasEfi64) ? TRUE : FALSE;
+            (void)M68GuiInstallerRun(is_uefi);
         } else if (line[0] == 'm' && line[1] == '6' && line[2] == '8' && line[3] == '_' &&
                    line[4] == 'i' && line[5] == 'n' && line[6] == 's' && line[7] == 't' &&
                    line[8] == 'a' && line[9] == 'l' && line[10] == 'l' && line[11] == ' ') {

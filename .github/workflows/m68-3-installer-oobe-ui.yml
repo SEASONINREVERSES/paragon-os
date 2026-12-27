@@ -1,0 +1,37 @@
+name: M68.3 — Graphical Installer Overhaul & Ring 3 First-Boot OOBE
+
+on:
+  push:
+    branches: [ main, m68-3-installer-oobe-ui ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  m68-3-installer-oobe-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain, GRUB 2.14, OVMF, gdisk, dosfstools & QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential nasm gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
+            grub-pc-bin grub-efi-amd64-bin grub-common xorriso mtools dosfstools \
+            gdisk ovmf qemu-system-x86 python3 fonts-dejavu-core
+
+      - name: Verify Deterministic Paragon OS Logo Generator (mklogo.py)
+        run: |
+          python3 tools/mklogo.py
+          git diff --exit-code public/include/apex_installer_logo.h base/setup/installer_logo.c
+
+      - name: Build 64-bit Paragon OS kernel, WINLOGON.EXE, OOBE.EXE & PRGNDESK.EXE
+        run: |
+          make -j$(nproc) ARCH=amd64 all
+          python3 tools/check_pe64_imports.py build/amd64 build/amd64/WINLOGON.EXE build/amd64/OOBE.EXE build/amd64/PRGNDESK.EXE
+
+      - name: Run M68.3 QMP Graphical Installer & Ring 3 OOBE Qualification
+        run: |
+          python3 tools/m68_installer/run_m68_3_qual.py

@@ -1,12 +1,14 @@
 /* ============================================================================
- * Paragon OS Milestone 68 — PARAGONDESK.EXE (Decoupled Ring 3 Desktop Shell)
+ * Paragon OS Milestone 68 / 68.3 — PRGNDESK.EXE (Decoupled Ring 3 Desktop Shell)
  *
- * Consumes M67 Win32k/Shell32 contracts strictly from Ring 3:
- *   - Creates a topmost taskbar window via SYSCALL64_M67_USER_CREATE_WND
+ * Consumes M67 Win32k/Shell32 + M68.3 Profile/Display contracts from Ring 3:
+ *   - Reads persisted UserName (ADVAPI32!GetUserNameA), ComputerName, and
+ *     display resolution (HKLM\SOFTWARE\Paragon\Display)
+ *   - Applies saved display resolution via SYSCALL64_M68_SET_DISPLAY_MODE
+ *   - Creates topmost layered taskbar window via SYSCALL64_M67_USER_CREATE_WND
  *   - Reserves bottom 40px taskbar via SystemParametersInfoA(SPI_SETWORKAREA)
  *   - Registers taskbar via SHAppBarMessage(ABM_NEW / ABM_SETPOS)
- *   - Registers shell hook via RegisterShellHookWindow
- *   - Configures layered alpha taskbar via SetLayeredWindowAttributes
+ *   - Registers shell hook & layered alpha taskbar
  *   - Signals SYSCALL64_M68_MARK_BOOT_OK to Winlogon upon healthy init
  * ============================================================================ */
 #include <stdint.h>
@@ -15,7 +17,11 @@
 #define STATUS_SUCCESS                  0x00000000U
 #define SYSCALL64_M67_USER_CREATE_WND   0x2065U
 #define SYSCALL64_M68_MARK_BOOT_OK      0x2073U
+#define SYSCALL64_M68_REG_QUERY         0x2078U
+#define SYSCALL64_M68_SET_DISPLAY_MODE  0x207BU
 
+#define REG_SZ                          1U
+#define REG_DWORD                       4U
 #define SPI_SETWORKAREA                 0x002FU
 #define SPI_GETWORKAREA                 0x0030U
 #define LWA_ALPHA                       0x00000002U
@@ -70,10 +76,19 @@ typedef struct _M67_WND_CREATE_REQ {
     uint64_t OutHwnd;
 } M67_WND_CREATE_REQ;
 
+typedef struct _M68_REG_IO_REQ {
+    char     KeyPath[128];
+    char     ValueName[64];
+    uint32_t Type;
+    uint32_t DataLength;
+    uint8_t  Data[256];
+} M68_REG_IO_REQ;
+
 typedef BOOL     (__stdcall *PFN_SPIA)(UINT, UINT, void *, UINT);
 typedef BOOL     (__stdcall *PFN_RegShellHook)(HWND);
 typedef BOOL     (__stdcall *PFN_SetLayered)(HWND, DWORD, BYTE, DWORD);
 typedef UINT_PTR (__stdcall *PFN_SHAppBar)(DWORD, APPBARDATA *);
+typedef BOOL     (__stdcall *PFN_GetUserNameA)(char *, DWORD *);
 
 __declspec(dllimport) HANDLE  __stdcall GetStdHandle(DWORD nStdHandle);
 __declspec(dllimport) BOOL    __stdcall WriteFile(HANDLE hFile, const void *lpBuffer,
@@ -111,12 +126,68 @@ static void desk_zero(void *p, uint32_t n) {
     for (uint32_t i = 0; i < n; ++i) b[i] = 0U;
 }
 
+static void desk_strcpy(char *dst, uint32_t cap, const char *src) {
+    uint32_t i = 0U;
+    if (!dst || cap == 0U) return;
+    if (src) {
+        while (i + 1U < cap && src[i] != '\0') {
+            dst[i] = src[i];
+            i++;
+        }
+    }
+    dst[i] = '\0';
+}
+
+static void desk_u32_to_str(uint32_t v, char *out, uint32_t cap) {
+    char tmp[16];
+    uint32_t n = 0U;
+    if (v == 0U) { out[0] = '0'; out[1] = '\0'; return; }
+    while (v > 0U && n < sizeof(tmp)) { tmp[n++] = (char)('0' + (v % 10U)); v /= 10U; }
+    uint32_t p = 0U;
+    while (n > 0U && p + 1U < cap) out[p++] = tmp[--n];
+    out[p] = '\0';
+}
+
+static int desk_reg_query_dw(const char *kpath, const char *vname, uint32_t *out_v) {
+    M68_REG_IO_REQ req;
+    desk_zero(&req, sizeof(req));
+    desk_strcpy(req.KeyPath, sizeof(req.KeyPath), kpath);
+    desk_strcpy(req.ValueName, sizeof(req.ValueName), vname);
+    req.DataLength = sizeof(req.Data);
+    if (sys64_call(SYSCALL64_M68_REG_QUERY, (uint64_t)(uintptr_t)&req, 0, 0, 0) == STATUS_SUCCESS &&
+        req.Type == REG_DWORD && req.DataLength == 4U) {
+        *out_v = *(const uint32_t *)req.Data;
+        return 1;
+    }
+    return 0;
+}
+
+static int desk_reg_query_sz(const char *kpath, const char *vname, char *out, uint32_t cap) {
+    M68_REG_IO_REQ req;
+    desk_zero(&req, sizeof(req));
+    desk_strcpy(req.KeyPath, sizeof(req.KeyPath), kpath);
+    desk_strcpy(req.ValueName, sizeof(req.ValueName), vname);
+    req.DataLength = sizeof(req.Data);
+    if (sys64_call(SYSCALL64_M68_REG_QUERY, (uint64_t)(uintptr_t)&req, 0, 0, 0) == STATUS_SUCCESS &&
+        req.Type == REG_SZ && req.DataLength > 0U && req.Data[0] != 0U) {
+        uint32_t i = 0U;
+        while (i + 1U < cap && i < req.DataLength && req.Data[i] != 0U) {
+            out[i] = (char)req.Data[i];
+            i++;
+        }
+        out[i] = '\0';
+        return 1;
+    }
+    return 0;
+}
+
 void mainCRTStartup(void) {
     HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
     int fails = 0;
 
     HMODULE hUser32  = LoadLibraryA("USER32.DLL");
     HMODULE hShell32 = LoadLibraryA("SHELL32.DLL");
+    HMODULE hAdvapi  = LoadLibraryA("ADVAPI32.DLL");
     if (!hUser32 || !hShell32) {
         desk_puts(hOut, "[PARAGONDESK] FAIL: missing USER32/SHELL32\r\n");
         ExitProcess(1);
@@ -131,12 +202,40 @@ void mainCRTStartup(void) {
         ExitProcess(2);
     }
 
-    /* 1. Create a real M67 topmost layered taskbar window */
+    /* Read persisted OOBE profile & display preferences */
+    char user[64];
+    char host[64];
+    desk_strcpy(user, sizeof(user), "Admin");
+    desk_strcpy(host, sizeof(host), "PARAGON-PC");
+    if (hAdvapi) {
+        PFN_GetUserNameA pGetUser = (PFN_GetUserNameA)(void *)GetProcAddress(hAdvapi, "GetUserNameA");
+        if (pGetUser) {
+            DWORD ulen = (DWORD)sizeof(user);
+            (void)pGetUser(user, &ulen);
+        }
+    }
+    (void)desk_reg_query_sz("SYSTEM\\CurrentControlSet\\Control\\ComputerName\\ComputerName",
+                            "ComputerName", host, sizeof(host));
+
+    uint32_t scr_w = 1024U, scr_h = 768U;
+    uint32_t rw = 0U, rh = 0U;
+    if (desk_reg_query_dw("SOFTWARE\\Paragon\\Display", "Width", &rw) &&
+        desk_reg_query_dw("SOFTWARE\\Paragon\\Display", "Height", &rh) &&
+        ((rw == 800U && rh == 600U) || (rw == 1024U && rh == 768U) || (rw == 1280U && rh == 720U))) {
+        scr_w = rw;
+        scr_h = rh;
+        (void)sys64_call(SYSCALL64_M68_SET_DISPLAY_MODE, (uint64_t)scr_w, (uint64_t)scr_h, 0, 0);
+    }
+
+    LONG wa_h = (LONG)(scr_h - 40U);
+
+    /* 1. Create real M67 topmost layered taskbar window */
     M67_WND_CREATE_REQ wreq;
     desk_zero(&wreq, sizeof(wreq));
     wreq.Style   = M67_WS_VISIBLE;
     wreq.ExStyle = M67_WS_EX_TOPMOST | M67_WS_EX_TOOLWINDOW | M67_WS_EX_LAYERED;
-    wreq.X = 0; wreq.Y = 728; wreq.Width = 1024; wreq.Height = 40;
+    wreq.X = 0; wreq.Y = wa_h; wreq.Width = (int32_t)scr_w; wreq.Height = 40;
+    desk_strcpy(wreq.Title, sizeof(wreq.Title), "Paragon Taskbar");
     if (sys64_call(SYSCALL64_M67_USER_CREATE_WND, (uint64_t)(uintptr_t)&wreq, 0, 0, 0) != STATUS_SUCCESS ||
         wreq.OutHwnd == 0ULL) {
         desk_puts(hOut, "[PARAGONDESK] FAIL: taskbar window creation\r\n");
@@ -144,15 +243,15 @@ void mainCRTStartup(void) {
     }
     HWND taskbar_hwnd = (HWND)(uintptr_t)wreq.OutHwnd;
 
-    /* 2. Reserve 40px taskbar via SPI_SETWORKAREA (1024x768 -> 1024x728) */
-    RECT wa = { 0, 0, 1024, 728 };
+    /* 2. Reserve 40px taskbar via SPI_SETWORKAREA */
+    RECT wa = { 0, 0, (LONG)scr_w, wa_h };
     RECT rd = { 0, 0, 0, 0 };
     if (!pSPI(SPI_SETWORKAREA, 0, &wa, 1)) {
         desk_puts(hOut, "[PARAGONDESK] FAIL: SPI_SETWORKAREA\r\n");
         fails++;
     }
     if (!pSPI(SPI_GETWORKAREA, 0, &rd, 0) ||
-        rd.right != 1024 || rd.bottom != 728) {
+        rd.right != (LONG)scr_w || rd.bottom != wa_h) {
         desk_puts(hOut, "[PARAGONDESK] FAIL: SPI_GETWORKAREA mismatch\r\n");
         fails++;
     }
@@ -163,7 +262,7 @@ void mainCRTStartup(void) {
     abd.cbSize = (DWORD)sizeof(abd);
     abd.hWnd   = taskbar_hwnd;
     abd.uEdge  = ABE_BOTTOM;
-    abd.rc.left = 0; abd.rc.top = 728; abd.rc.right = 1024; abd.rc.bottom = 768;
+    abd.rc.left = 0; abd.rc.top = wa_h; abd.rc.right = (LONG)scr_w; abd.rc.bottom = (LONG)scr_h;
     if (!pAppBar(ABM_NEW, &abd)) {
         desk_puts(hOut, "[PARAGONDESK] FAIL: SHAppBarMessage(ABM_NEW)\r\n");
         fails++;
@@ -190,7 +289,16 @@ void mainCRTStartup(void) {
     }
 
     if (fails == 0) {
-        desk_puts(hOut, "[PARAGONDESK] READY workarea=1024x728 boot_ok=1\r\n");
+        char wb[16], hb[16], wab[16];
+        desk_u32_to_str(scr_w, wb, sizeof(wb));
+        desk_u32_to_str(scr_h, hb, sizeof(hb));
+        desk_u32_to_str((uint32_t)wa_h, wab, sizeof(wab));
+        desk_puts(hOut, "[PARAGONDESK] READY workarea=");
+        desk_puts(hOut, wb); desk_puts(hOut, "x"); desk_puts(hOut, wab);
+        desk_puts(hOut, " res="); desk_puts(hOut, wb); desk_puts(hOut, "x"); desk_puts(hOut, hb);
+        desk_puts(hOut, " user="); desk_puts(hOut, user);
+        desk_puts(hOut, " host="); desk_puts(hOut, host);
+        desk_puts(hOut, " boot_ok=1\r\n");
         ExitProcess(0);
     } else {
         desk_puts(hOut, "[PARAGONDESK] INIT_FAIL\r\n");

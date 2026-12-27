@@ -42,6 +42,12 @@ NTSTATUS CmQueryValue(PCSTR key_path,
                       ULONG *out_type,
                       PVOID out_buffer,
                       ULONG *in_out_length);
+NTSTATUS CmSetValue(PCSTR key_path,
+                    PCSTR value_name,
+                    ULONG type,
+                    const void *data,
+                    ULONG length);
+NTSTATUS CmFlushHiveToDisk(void);
 void     CmDumpRegistry(void);
 
 #endif /* APEX_CM_H */
