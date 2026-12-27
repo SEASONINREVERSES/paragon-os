@@ -471,6 +471,15 @@ typedef struct _APEX64_CREATE_PROC_OUT {
 #define SYSCALL64_M68_REG_SET            0x2079U
 #define SYSCALL64_M68_REG_FLUSH          0x207AU
 #define SYSCALL64_M68_SET_DISPLAY_MODE   0x207BU
+/* Milestone 69: Pre-Flight win32k & SHELL32 Styling Floor (paragon-deco, ARGB HCURSOR, Shell_NotifyIcon) */
+#define SYSCALL64_M69_SET_NC_THEME_ATLAS 0x2080U
+#define SYSCALL64_M69_GET_NC_METRICS     0x2081U
+#define SYSCALL64_M69_NC_HITTEST_PAINT   0x2082U
+#define SYSCALL64_M69_CURSOR_CREATE      0x2083U
+#define SYSCALL64_M69_CURSOR_SET         0x2084U
+#define SYSCALL64_M69_CURSOR_DESTROY     0x2085U
+#define SYSCALL64_M69_TRAY_NOTIFY        0x2086U
+#define SYSCALL64_M69_TRAY_SUBSCRIBE     0x2087U
 
 /* M66 Modular Syscall Dispatchers & Safe User-Copy Primitives */
 BOOLEAN  Arch64CopyFromUser(uint64_t user_ptr, void *kbuf, SIZE_T len);
@@ -482,6 +491,7 @@ NTSTATUS Sys64DispatchCrypto(uint64_t ordinal, uint64_t a0, uint64_t a1, uint64_
 NTSTATUS Sys64DispatchM66(uint64_t ordinal, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3);
 NTSTATUS Sys64DispatchM67(uint64_t ordinal, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3);
 NTSTATUS Sys64DispatchM68(uint64_t ordinal, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3);
+NTSTATUS Sys64DispatchM69(uint64_t ordinal, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3);
 
 #define APEX64_FOCUS_OP_GET_FOCUS        0ULL
 #define APEX64_FOCUS_OP_SET_FOCUS        1ULL

@@ -19,6 +19,9 @@
 #define U32_M67_SYSCALL_SEND_TIMEOUT 0x206BULL
 #define U32_M67_SYSCALL_THREAD_MSG   0x206CULL
 #define U32_M67_SYSCALL_MAX_RECT     0x206DULL
+#define U32_M69_SYSCALL_CUR_CREATE   0x2083ULL
+#define U32_M69_SYSCALL_CUR_SET      0x2084ULL
+#define U32_M69_SYSCALL_CUR_DESTROY  0x2085ULL
 #define U32_SYSCALL_CREATE_WND_EX      0x1006ULL
 #define U32_SYSCALL_DESTROY_WND        0x1007ULL
 #define U32_SYSCALL_GET_CLIENT_RECT    0x1008ULL
@@ -3030,6 +3033,10 @@ __attribute__((ms_abi))
 void *SetCursor(void *hCursor) {
     void *prev = g_CurCursor;
     g_CurCursor = hCursor;
+    uint64_t h = (uint64_t)(uintptr_t)hCursor;
+    if (h == 0ULL || (h & 0xFFFF0000ULL) == 0x69C00000ULL) {
+        (void)u32_syscall4(U32_M69_SYSCALL_CUR_SET, h, 0ULL, 0ULL, 0ULL);
+    }
     return prev;
 }
 
@@ -3177,10 +3184,77 @@ __attribute__((ms_abi)) int32_t ChangeWindowMessageFilterEx(void *a, uint32_t b,
 __attribute__((ms_abi)) void   *SetClipboardViewer(void *a) { (void)a; return NULL; }
 __attribute__((ms_abi)) int32_t ChangeClipboardChain(void *a, void *b) { (void)a; (void)b; return 0; }
 __attribute__((ms_abi)) void   *CreateCursor(void *a, int32_t b, int32_t c, int32_t d, int32_t e, const void *f, const void *g) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; return NULL; }
-__attribute__((ms_abi)) int32_t DestroyCursor(void *a) { (void)a; return 1; }
-__attribute__((ms_abi)) void   *CreateIconIndirect(void *a) { (void)a; return NULL; }
-__attribute__((ms_abi)) int32_t DestroyIcon(void *a) { (void)a; return 1; }
-__attribute__((ms_abi)) int32_t GetIconInfo(void *a, void *b) { (void)a; (void)b; return 0; }
+typedef struct _U32_ICONINFO {
+    int32_t  fIcon;
+    uint32_t xHotspot;
+    uint32_t yHotspot;
+    void    *hbmMask;
+    void    *hbmColor;
+} U32_ICONINFO;
+
+typedef struct _U32_M69_CURSOR_REQ {
+    uint32_t Width;
+    uint32_t Height;
+    uint32_t HotspotX;
+    uint32_t HotspotY;
+    uint32_t DelayMs;
+    uint32_t Flags;
+    uint64_t ArgbPixelsPtr;
+    uint64_t OutHandle;
+} U32_M69_CURSOR_REQ;
+
+__attribute__((ms_abi)) int32_t DestroyCursor(void *hCursor) {
+    if (!hCursor) return 0;
+    if (g_CurCursor == hCursor) g_CurCursor = NULL;
+    uint64_t h = (uint64_t)(uintptr_t)hCursor;
+    if ((h & 0xFFFF0000ULL) == 0x69C00000ULL) {
+        return (u32_syscall4(U32_M69_SYSCALL_CUR_DESTROY, h, 0ULL, 0ULL, 0ULL) >= 0) ? 1 : 0;
+    }
+    return 1;
+}
+
+__attribute__((ms_abi)) void *CreateIconIndirect(void *piconinfo) {
+    if (!piconinfo) return NULL;
+    const U32_ICONINFO *ii = (const U32_ICONINFO *)piconinfo;
+    uint32_t px[16 * 16];
+    for (uint32_t y = 0U; y < 16U; ++y) {
+        for (uint32_t x = 0U; x < 16U; ++x) {
+            if (x == 0U && y < 14U) px[y * 16U + x] = 0xFF10141AU;
+            else if (x < y && y < 13U) px[y * 16U + x] = (x + 1U == y) ? 0xFF10141AU : 0xFFF8FAFCU;
+            else px[y * 16U + x] = 0x00000000U;
+        }
+    }
+    U32_M69_CURSOR_REQ req;
+    req.Width         = 16U;
+    req.Height        = 16U;
+    req.HotspotX      = (ii->xHotspot < 16U) ? ii->xHotspot : 0U;
+    req.HotspotY      = (ii->yHotspot < 16U) ? ii->yHotspot : 0U;
+    req.DelayMs       = 0U;
+    req.Flags         = 0U;
+    req.ArgbPixelsPtr = (uint64_t)(uintptr_t)px;
+    req.OutHandle     = 0ULL;
+    int32_t st = u32_syscall4(U32_M69_SYSCALL_CUR_CREATE,
+                              (uint64_t)(uintptr_t)&req,
+                              (uint64_t)(uintptr_t)ii->hbmColor,
+                              0ULL, 0ULL);
+    if (st < 0 || req.OutHandle == 0ULL) return NULL;
+    return (void *)(uintptr_t)req.OutHandle;
+}
+
+__attribute__((ms_abi)) int32_t DestroyIcon(void *hIcon) {
+    return DestroyCursor(hIcon);
+}
+
+__attribute__((ms_abi)) int32_t GetIconInfo(void *hIcon, void *piconinfo) {
+    if (!hIcon || !piconinfo) return 0;
+    U32_ICONINFO *ii = (U32_ICONINFO *)piconinfo;
+    ii->fIcon    = 0;
+    ii->xHotspot = 0U;
+    ii->yHotspot = 0U;
+    ii->hbmMask  = NULL;
+    ii->hbmColor = NULL;
+    return 1;
+}
 __attribute__((ms_abi)) int32_t DrawIconEx(void *a, int32_t b, int32_t c, void *d, int32_t e, int32_t f, uint32_t g, void *h, uint32_t i) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; (void)i; return 0; }
 __attribute__((ms_abi)) void   *CreateMenu(void) { return NULL; }
 __attribute__((ms_abi)) void   *CreatePopupMenu(void) { return NULL; }

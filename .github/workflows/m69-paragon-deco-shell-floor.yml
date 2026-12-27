@@ -1,0 +1,82 @@
+name: M69 Pre-Flight win32k & SHELL32 Styling Floor (paragon-deco, ARGB HCURSOR, Shell_NotifyIcon)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  m69-paragon-deco-shell-floor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install toolchain, MinGW-w64, GRUB, and QEMU
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc binutils nasm mtools dosfstools xorriso \
+            grub-pc-bin grub-efi-amd64-bin grub-common \
+            gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
+            qemu-system-x86 python3 python3-pil fonts-dejavu-core
+
+      - name: Run M69 host ASan + UBSan suite and offline self-test
+        run: |
+          gcc -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Ipublic/include -DAPEX_HOST_BUILD \
+            tools/host_m69test.c \
+            windows/core/paragon_deco.c \
+            lib/paragon_theme/deco_baker.c \
+            lib/paragon_xcursor/xcursor.c \
+            -o build_host_m69test_asan
+          ./build_host_m69test_asan
+          rm -f build_host_m69test_asan
+          python3 -B tools/m69_qual/run_m69_qual.py --self-test
+
+      - name: Build Paragon OS AMD64, SHELL32.DLL, and verify DLL ABI + GDI32 2-section contracts
+        run: |
+          make -j$(nproc) ARCH=amd64 all
+          make -j$(nproc) ARCH=amd64 build/amd64/SHELL32.DLL build/amd64/GDI32.DLL
+          python3 -B - << 'PYEOF'
+          import struct
+          from pathlib import Path
+          b = Path("build/amd64/GDI32.DLL").read_bytes()
+          pe = struct.unpack_from("<I", b, 0x3C)[0]
+          nsect = struct.unpack_from("<H", b, pe + 6)[0]
+          opt_sz = struct.unpack_from("<H", b, pe + 20)[0]
+          sect_off = pe + 24 + opt_sz
+          names = [b[sect_off + i*40 : sect_off + i*40 + 8].rstrip(b"\x00").decode() for i in range(nsect)]
+          assert nsect == 2 and names == [".text", ".edata"], f"GDI32.DLL 2-section invariant violated: {names}"
+          print(f"[M69_CONTRACT] GDI32.DLL 2-section invariant PASS: {names}")
+          PYEOF
+          python3 -B tools/verify_dll_contracts.py --dir build/amd64
+
+      - name: Build M69 diag boot ISO and run dual-chipset QEMU + QMP qualification (pc BGA + q35 virtio-gpu)
+        run: |
+          mkdir -p iso_m69/boot/grub
+          cp build/amd64/apex_krnl64.elf iso_m69/boot/apex_krnl64.elf
+          cat > iso_m69/boot/grub/grub.cfg << 'GRUBEOF'
+          serial --unit=0 --speed=115200
+          terminal_output serial
+          set timeout=0
+          set default=0
+          menuentry "Paragon OS amd64 M69 Diag" {
+              multiboot /boot/apex_krnl64.elf apex_mode=diag
+              boot
+          }
+          GRUBEOF
+          grub-mkrescue -o build/amd64/apex_os_amd64.iso iso_m69
+          python3 -B tools/m69_qual/run_m69_qual.py --machines pc,q35 --out-dir build/m69_qual_artifacts
+
+      - name: Upload M69 QMP qualification screenshots and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m69-paragon-deco-shell-floor-artifacts
+          path: build/m69_qual_artifacts/
+          if-no-files-found: warn

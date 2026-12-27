@@ -357,6 +357,78 @@ __declspec(dllexport) BOOL __stdcall SHGetSpecialFolderPathA(HWND hwnd, char *ps
     return (SHGetFolderPathA(hwnd, csidl, (void *)0, 0U, pszPath) == 0) ? TRUE : FALSE;
 }
 
+/* Milestone 69: Append-only Shell_NotifyIconA / Shell_NotifyIconW (ordinals 11 & 12) */
+#define SH32_SYSCALL_M69_TRAY_NOTIFY 0x2086ULL
+
+typedef struct _SH32_NOTIFYICONDATAA {
+    DWORD    cbSize;
+    HWND     hWnd;
+    uint32_t uID;
+    uint32_t uFlags;
+    uint32_t uCallbackMessage;
+    void    *hIcon;
+    char     szTip[128];
+} SH32_NOTIFYICONDATAA;
+
+typedef struct _SH32_NOTIFYICONDATAW {
+    DWORD    cbSize;
+    HWND     hWnd;
+    uint32_t uID;
+    uint32_t uFlags;
+    uint32_t uCallbackMessage;
+    void    *hIcon;
+    uint16_t szTip[128];
+} SH32_NOTIFYICONDATAW;
+
+typedef struct _SH32_M69_TRAY_REQ {
+    uint32_t Message;
+    uint32_t Flags;
+    uint64_t OwnerHwnd;
+    uint32_t IconId;
+    uint32_t CallbackMessage;
+    uint64_t IconHandle;
+    char     Tooltip[128];
+} SH32_M69_TRAY_REQ;
+
+__declspec(dllexport) BOOL __stdcall Shell_NotifyIconA(DWORD dwMessage, const SH32_NOTIFYICONDATAA *lpData) {
+    if (!lpData || lpData->cbSize < 40U) return FALSE;
+    SH32_M69_TRAY_REQ req;
+    req.Message         = dwMessage;
+    req.Flags           = lpData->uFlags;
+    req.OwnerHwnd       = (uint64_t)(uintptr_t)lpData->hWnd;
+    req.IconId          = lpData->uID;
+    req.CallbackMessage = lpData->uCallbackMessage;
+    req.IconHandle      = (uint64_t)(uintptr_t)lpData->hIcon;
+    for (uint32_t i = 0U; i < 128U; ++i) req.Tooltip[i] = '\0';
+    if ((lpData->uFlags & 0x00000004U) != 0U) {
+        uint32_t max_len = (lpData->cbSize >= (DWORD)sizeof(SH32_NOTIFYICONDATAA)) ? 127U : 63U;
+        for (uint32_t i = 0U; i < max_len && lpData->szTip[i] != '\0'; ++i) {
+            req.Tooltip[i] = lpData->szTip[i];
+        }
+    }
+    return (sh32_syscall4(SH32_SYSCALL_M69_TRAY_NOTIFY, (uint64_t)(uintptr_t)&req, 0ULL, 0ULL, 0ULL) >= 0) ? TRUE : FALSE;
+}
+
+__declspec(dllexport) BOOL __stdcall Shell_NotifyIconW(DWORD dwMessage, const SH32_NOTIFYICONDATAW *lpData) {
+    if (!lpData || lpData->cbSize < 40U) return FALSE;
+    SH32_M69_TRAY_REQ req;
+    req.Message         = dwMessage;
+    req.Flags           = lpData->uFlags;
+    req.OwnerHwnd       = (uint64_t)(uintptr_t)lpData->hWnd;
+    req.IconId          = lpData->uID;
+    req.CallbackMessage = lpData->uCallbackMessage;
+    req.IconHandle      = (uint64_t)(uintptr_t)lpData->hIcon;
+    for (uint32_t i = 0U; i < 128U; ++i) req.Tooltip[i] = '\0';
+    if ((lpData->uFlags & 0x00000004U) != 0U) {
+        uint32_t max_len = (lpData->cbSize >= (DWORD)sizeof(SH32_NOTIFYICONDATAW)) ? 127U : 63U;
+        for (uint32_t i = 0U; i < max_len && lpData->szTip[i] != 0U; ++i) {
+            uint16_t ch = lpData->szTip[i];
+            req.Tooltip[i] = (ch < 128U) ? (char)ch : '?';
+        }
+    }
+    return (sh32_syscall4(SH32_SYSCALL_M69_TRAY_NOTIFY, (uint64_t)(uintptr_t)&req, 0ULL, 0ULL, 0ULL) >= 0) ? TRUE : FALSE;
+}
+
 BOOL __stdcall DllMain(HINSTANCE hinst, DWORD reason, void *reserved) {
     (void)hinst; (void)reason; (void)reserved;
     return TRUE;
