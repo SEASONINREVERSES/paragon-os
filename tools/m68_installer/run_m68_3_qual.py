@@ -265,13 +265,17 @@ def main() -> int:
             check=True,
         )
         gui_iso = build_m68_3_gui_iso(work, pkg_dir, grub_prefix)
-        ovmf_code, ovmf_vars_src = m68_2.find_ovmf()
+        ovmf_info = m68_2.find_ovmf()
+        if not ovmf_info or not ovmf_info[2]:
+            raise RuntimeError("OVMF pflash firmware not found on host")
+        _, ovmf_code, ovmf_vars_src = ovmf_info
 
         # =====================================================================
         # Scenario 1: Legacy BIOS (pc, BGA 800x600) Zero-Write Cancel + GUI Install
         # =====================================================================
         print("\n=== Scenario 1: Legacy BIOS Graphical Installer (pc, BGA 800x600) ===")
-        disk_bios = m68_2.create_blank_disk(work / "bios_ata.img", 256)
+        disk_bios = work / "bios_ata.img"
+        m68_2.create_blank_disk(disk_bios, 256)
         sha_before = m68_2.sha256_file(disk_bios)
         bios_inst_args = [
             "-machine", "pc", "-cpu", "qemu64", "-m", "512M",
@@ -294,7 +298,8 @@ def main() -> int:
         # Scenario 2: UEFI OVMF (q35, UEFI GOP, AHCI) Graphical Installer
         # =====================================================================
         print("\n=== Scenario 2: UEFI OVMF Graphical Installer (q35, GOP, AHCI) ===")
-        disk_uefi = m68_2.create_blank_disk(work / "uefi_ahci.img", 256)
+        disk_uefi = work / "uefi_ahci.img"
+        m68_2.create_blank_disk(disk_uefi, 256)
         ovmf_vars = work / "ovmf_vars_uefi.fd"
         shutil.copy2(ovmf_vars_src, ovmf_vars)
         uefi_inst_args = [
