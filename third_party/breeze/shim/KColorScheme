@@ -1,0 +1,135 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef PARAGON_SHIM_KCOLORSCHEME_H
+#define PARAGON_SHIM_KCOLORSCHEME_H
+
+#include <QApplication>
+#include <QBrush>
+#include <QColor>
+#include <QPalette>
+#include <KSharedConfig>
+
+class KColorScheme {
+public:
+    enum ColorSet {
+        View = 0,
+        Window,
+        Button,
+        Selection,
+        Tooltip,
+        Complementary,
+        Header
+    };
+
+    enum BackgroundRole {
+        NormalBackground = 0,
+        AlternateBackground,
+        ActiveBackground,
+        LinkBackground,
+        VisitedBackground,
+        NegativeBackground,
+        NeutralBackground,
+        PositiveBackground
+    };
+
+    enum ForegroundRole {
+        NormalText = 0,
+        InactiveText,
+        ActiveText,
+        LinkText,
+        VisitedText,
+        NegativeText,
+        NeutralText,
+        PositiveText
+    };
+
+    enum DecorationRole {
+        FocusColor = 0,
+        HoverColor
+    };
+
+    enum ShadeRole {
+        LightShade = 0,
+        MidlightShade,
+        MidShade,
+        DarkShade,
+        ShadowShade
+    };
+
+    explicit KColorScheme(QPalette::ColorGroup state = QPalette::Active,
+                          ColorSet set = View,
+                          KSharedConfig::Ptr config = KSharedConfig::Ptr())
+        : m_state(state), m_set(set) {
+        Q_UNUSED(config);
+    }
+
+    QBrush background(BackgroundRole role = NormalBackground) const {
+        const QPalette pal = QApplication::palette();
+        switch (role) {
+            case AlternateBackground: return pal.brush(m_state, QPalette::AlternateBase);
+            case ActiveBackground:    return pal.brush(m_state, QPalette::Highlight);
+            default:
+                if (m_set == Button) return pal.brush(m_state, QPalette::Button);
+                if (m_set == View) return pal.brush(m_state, QPalette::Base);
+                if (m_set == Tooltip) return pal.brush(m_state, QPalette::ToolTipBase);
+                return pal.brush(m_state, QPalette::Window);
+        }
+    }
+
+    QBrush foreground(ForegroundRole role = NormalText) const {
+        const QPalette pal = QApplication::palette();
+        switch (role) {
+            case NegativeText: return QBrush(QColor(218, 68, 83));
+            case NeutralText:  return QBrush(QColor(246, 116, 0));
+            case PositiveText: return QBrush(QColor(39, 174, 96));
+            case ActiveText:   return pal.brush(m_state, QPalette::Highlight);
+            case LinkText:     return pal.brush(m_state, QPalette::Link);
+            case VisitedText:  return pal.brush(m_state, QPalette::LinkVisited);
+            case InactiveText: return pal.brush(QPalette::Disabled, QPalette::WindowText);
+            default:
+                if (m_set == Button) return pal.brush(m_state, QPalette::ButtonText);
+                if (m_set == View) return pal.brush(m_state, QPalette::Text);
+                return pal.brush(m_state, QPalette::WindowText);
+        }
+    }
+
+    QBrush decoration(DecorationRole role) const {
+        Q_UNUSED(role);
+        const QPalette pal = QApplication::palette();
+        return pal.brush(m_state, QPalette::Highlight);
+    }
+
+    static QPalette createApplicationPalette(const KSharedConfig::Ptr &config) {
+        Q_UNUSED(config);
+        return QApplication::palette();
+    }
+
+    static bool isColorSetSupported(const KSharedConfig::Ptr &config, ColorSet set) {
+        Q_UNUSED(config);
+        Q_UNUSED(set);
+        return false;
+    }
+
+    static qreal contrastF(const KSharedConfig::Ptr &config = KSharedConfig::Ptr()) {
+        Q_UNUSED(config);
+        return 0.4;
+    }
+
+    static QColor shade(const QColor &color, ShadeRole role, qreal contrast = 0.4, qreal chromaAdjust = 0.0) {
+        Q_UNUSED(contrast);
+        Q_UNUSED(chromaAdjust);
+        switch (role) {
+            case LightShade:    return color.lighter(125);
+            case MidlightShade: return color.lighter(110);
+            case MidShade:      return color.darker(115);
+            case DarkShade:     return color.darker(140);
+            case ShadowShade:   return color.darker(175);
+        }
+        return color;
+    }
+
+private:
+    QPalette::ColorGroup m_state;
+    ColorSet m_set;
+};
+
+#endif /* PARAGON_SHIM_KCOLORSCHEME_H */

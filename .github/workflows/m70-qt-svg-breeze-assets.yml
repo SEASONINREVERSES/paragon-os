@@ -1,0 +1,209 @@
+name: M70 Qt 5.15.2 Styling Runtime (Qt5Svg, Breeze QStylePlugin & breeze-icons)
+
+on:
+  push:
+    branches:
+      - m70-qt-svg-breeze-assets
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  BUILD_CONTAINER: ghcr.io/seasoninreverses/apex-os-build@sha256:b725d44aa8be14a2413cf87c458ecbd2fcff080c9c7c076d110a24d703eab596
+
+jobs:
+  m70-windows-breeze-svg:
+    name: M70 Job 1 — Reproducible Breeze QStylePlugin & Qt5Svg Runtime Bundle
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache official Qt 5.15.2 win64_mingw81 & MinGW 8.1.0
+        id: cache-qt
+        uses: actions/cache@v4
+        with:
+          path: C:\QtM49
+          key: win64-qt-5.15.2-mingw81-v1
+
+      - name: Install official ICU-free Qt 5.15.2 win64_mingw81 + MinGW 8.1.0 via aqtinstall
+        if: steps.cache-qt.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade aqtinstall
+          python -m aqt install-qt windows desktop 5.15.2 win64_mingw81 -O C:\QtM49
+          python -m aqt install-tool windows desktop tools_mingw qt.tools.win64_mingw810 -O C:\QtM49
+
+      - name: Cache pinned upstream plasma/breeze 5.27.11 & zlib 1.3.2 tarballs
+        id: cache-upstream
+        uses: actions/cache@v4
+        with:
+          path: C:\M70Upstream
+          key: m70-breeze-5.27.11-zlib-1.3.2-v1
+
+      - name: Fetch & SHA-256 verify upstream plasma/breeze 5.27.11 and zlib 1.3.2
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\M70Upstream | Out-Null
+          $breeze = "C:\M70Upstream\breeze-5.27.11.tar.xz"
+          if (-not (Test-Path $breeze)) {
+            curl.exe -fsSL --retry 3 "https://download.kde.org/Attic/plasma/5.27.11/breeze-5.27.11.tar.xz" -o $breeze
+          }
+          $bHash = (Get-FileHash -Algorithm SHA256 $breeze).Hash.ToLower()
+          if ($bHash -ne "14756a2fe5bc3db11ca954ff0df9b98e8d78ada4b231111780c42ee627dd4cab") {
+            throw "breeze-5.27.11.tar.xz SHA-256 mismatch: $bHash"
+          }
+          $zlib = "C:\M70Upstream\zlib-1.3.2.tar.gz"
+          if (-not (Test-Path $zlib)) {
+            curl.exe -fsSL --retry 3 "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz" -o $zlib
+          }
+          $zHash = (Get-FileHash -Algorithm SHA256 $zlib).Hash.ToLower()
+          if ($zHash -ne "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16") {
+            throw "zlib-1.3.2.tar.gz SHA-256 mismatch: $zHash"
+          }
+          New-Item -ItemType Directory -Force -Path build\m70-zlib | Out-Null
+          tar -xzf $zlib --strip-components=1 -C build\m70-zlib
+
+      - name: Build isolated breeze.dll (Build 1 == Build 2) & M70BREEZE.EXE Qt5Svg bundle
+        shell: pwsh
+        run: |
+          $env:SOURCE_DATE_EPOCH = "1735257600"
+          python -B tools/m70_qt_style/build_m70_win_bundle.py `
+            --breeze-tarball "C:\M70Upstream\breeze-5.27.11.tar.xz" `
+            --zlib-dir "build\m70-zlib" `
+            --qt-dir "C:\QtM49\5.15.2\mingw81_64" `
+            --mingw-dir "C:\QtM49\Tools\mingw810_64" `
+            --out-dir "build\m70-win-bundle"
+
+      - name: Upload M70 Qt5Svg + Breeze bundle & corresponding-source tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: m70-win-breeze-svg-bundle
+          if-no-files-found: error
+          path: |
+            build/m70-win-bundle/m70_win_bundle_manifest.json
+            build/m70-win-bundle/breeze_build/m70_breeze_build_manifest.json
+            build/m70-win-bundle/breeze_build/m70-breeze-5.27.11-corresponding-source.tar.gz
+            build/m70-win-bundle/bundle/**
+
+  m70-qual-and-icons:
+    name: M70 Job 2 — ASan Tests, Curated breeze-icons & Dual-Backend QEMU Qualification
+    needs: m70-windows-breeze-svg
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download M70 Windows Breeze + Qt5Svg bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: m70-win-breeze-svg-bundle
+          path: build/m70-win-bundle
+
+      - name: Run host ASan+UBSan M70 unit tests & M31 SPDX reuse controls
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc g++ zlib1g-dev qemu-system-x86 mtools dosfstools python3
+          gcc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ipublic/include \
+            -c lib/paragon_theme/colors_parser.c -o /tmp/m70_colors_asan.o
+          g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -Ipublic/include \
+            /tmp/m70_colors_asan.o lib/paragon_theme/svg_tint.cpp tools/host_m70test.cpp -lz -o /tmp/host_m70test
+          /tmp/host_m70test
+          python3 -B tools/verify_m31_reuse_controls.py --repo-root .
+          python3 -B tools/verify_m31_reuse_controls.py --self-test
+
+      - name: Fetch & verify breeze-icons 5.116.0 and run deterministic FAT32 flattener (Build 1 == Build 2)
+        run: |
+          set -euo pipefail
+          mkdir -p build/m70-icons-cache build/m70-icons-out
+          curl -fsSL --retry 3 "https://download.kde.org/Attic/frameworks/5.116/breeze-icons-5.116.0.tar.xz" \
+            -o build/m70-icons-cache/breeze-icons-5.116.0.tar.xz
+          SOURCE_DATE_EPOCH=1735257600 python3 -B tools/m70_qt_style/stage_breeze_icons.py \
+            --tarball build/m70-icons-cache/breeze-icons-5.116.0.tar.xz \
+            --out-dir build/m70-icons-out/staged
+
+      - name: Login to GHCR and pull digest-pinned WO7 build container
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache verified upstream GNU GRUB 2.14 source tarball
+        uses: actions/cache@v4
+        with:
+          path: third_party/grub-2.14-dist
+          key: ${{ runner.os }}-grub-2.14-dist-bc8d3c73535b-v1
+
+      - name: Pre-fetch & verify declared upstream inputs
+        run: |
+          set -euo pipefail
+          bash tools/fetch_m16_xxd.sh
+          bash tools/fetch_m27_utils.sh
+          bash tools/fetch_m44_grub.sh --verify-only --cache-dir "$PWD/third_party/grub-2.14-dist"
+
+      - name: Build Paragon OS, M48 Wine DLLs & M49 Tier 2 DLLs in offline WO7 container
+        run: |
+          set -euo pipefail
+          docker pull "${BUILD_CONTAINER}"
+          VER="$(tr -d '[:space:]' < VERSION)"
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          APEX_BUILD_ID="git-$(git rev-parse HEAD)"
+          mkdir -p build/m70-rc build/m70-wine-dlls build/m70-tier2-dlls
+          docker run --rm --network=none \
+            -e SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" \
+            -e APEX_BUILD_ID="${APEX_BUILD_ID}" \
+            -e TZ=UTC \
+            -e VER="${VER}" \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            "${BUILD_CONTAINER}" \
+            bash -euo pipefail -c '
+              python3 -B tools/m48_wine/build_wine_dlls.py --repo-root . --out-dir build/m70-wine-dlls
+              python3 -B tools/m49_qt/build_tier2_dlls.py --repo-root . --out-dir build/m70-tier2-dlls
+              bash tools/fetch_m44_grub.sh \
+                --prefix /workspace/third_party/grub-2.14-prefix \
+                --cache-dir /workspace/third_party/grub-2.14-dist
+              export PATH="/workspace/third_party/grub-2.14-prefix/bin:$PATH"
+              make -j4 ARCH=amd64 all
+              python3 -B tools/build_release_bundle.py \
+                --repo-root . \
+                --build-dir build/amd64 \
+                --out-dir "build/m70-rc/release-v${VER}"
+              python3 -B tools/verify_dll_contracts.py --disk-template "build/m70-rc/release-v${VER}/apex-os-v${VER}-disk-template.img"
+            '
+
+      - name: Run dual-backend QEMU qualification (BGA + virtio-gpu 2D) with -style breeze & Qt5Svg
+        run: |
+          set -euo pipefail
+          VER="$(tr -d '[:space:]' < VERSION)"
+          python3 -B tools/m70_qt_style/run_m70_qt_qual.py \
+            --iso "build/m70-rc/release-v${VER}/apex-os-v${VER}-amd64.iso" \
+            --disk-template "build/m70-rc/release-v${VER}/apex-os-v${VER}-disk-template.img" \
+            --bundle-dir build/m70-win-bundle/bundle \
+            --wine-dlls-dir build/m70-wine-dlls \
+            --tier2-dlls-dir build/m70-tier2-dlls \
+            --out-dir build/m70-qual-out \
+            --timeout 180
+
+      - name: Upload M70 qualification artifacts & QMP screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m70-qt-qual-artifacts
+          path: |
+            build/m70-icons-out/m70_breeze_icons_manifest.json
+            build/m70-qual-out/m70_pe_closure_audit.json
+            build/m70-qual-out/m70_qt_qual_report.json
+            build/m70-qual-out/qemu_m70_*.log
+            build/m70-qual-out/*.ppm

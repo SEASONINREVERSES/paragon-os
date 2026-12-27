@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef PARAGON_SHIM_KICONLOADER_H
+#define PARAGON_SHIM_KICONLOADER_H
+
+#include <QObject>
+#include <QPalette>
+
+class KIconLoader : public QObject {
+    Q_OBJECT
+public:
+    enum StdSizes {
+        SizeSmall = 16,
+        SizeSmallMedium = 22,
+        SizeMedium = 32,
+        SizeLarge = 48,
+        SizeHuge = 64,
+        SizeEnormous = 128
+    };
+    Q_ENUM(StdSizes)
+
+    static KIconLoader *global() {
+        static KIconLoader inst;
+        return &inst;
+    }
+
+    QPalette customPalette() const { return m_palette; }
+    void setCustomPalette(const QPalette &pal) { m_palette = pal; }
+    void resetPalette() { m_palette = QPalette(); }
+
+private:
+    KIconLoader() = default;
+    QPalette m_palette;
+};
+
+#endif /* PARAGON_SHIM_KICONLOADER_H */

@@ -1,0 +1,5 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef PARAGON_SHIM_KCOREADDONS_H
+#define PARAGON_SHIM_KCOREADDONS_H
+/* Minimal stub: no KF5CoreAddons runtime dependency required */
+#endif /* PARAGON_SHIM_KCOREADDONS_H */

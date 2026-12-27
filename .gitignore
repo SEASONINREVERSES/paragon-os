@@ -27,3 +27,6 @@ __pycache__/
 !apps/ext_compat/m27_data.bin
 !third_party/wine/
 !third_party/wine/UPSTREAM_PIN.json
+!third_party/breeze/
+!third_party/breeze/shim/
+!third_party/breeze/shim/**

@@ -98,3 +98,19 @@ Paragon OS bundles pre-rasterized assets and downloads pinned, **unmodified** up
   - **MinGW-w64 `8.1.0` Runtime DLLs:** `libgcc_s_seh-1.dll`, `libstdc++-6.dll`, `libwinpthread-1.dll` (`GPL-3.0-or-later WITH GCC-exception-3.1` and MIT/BSD winpthreads; full `COPYING.GPL-3.0` included).
   - **Upstream Wine `10.0` PE64 DLLs:** `SHLWAPI.DLL`, `VERSION.DLL` (`LGPL-2.1-or-later`, full `COPYING.LGPL-2.1` included; see §11).
   - **Paragon Tier 2 PE64 DLLs (`15` DLLs, `102` exports):** Original MIT-licensed Paragon OS C11 DLLs (see §12).
+
+## 14. M70 Qt 5.15.2 Styling Runtime (`Qt5Svg`, Isolated `plasma/breeze` `QStylePlugin`, Curated `breeze-icons`)
+
+- **Qt 5.15.2 `QtSvg` Runtime (`Qt5Svg.dll`, `imageformats/qsvg.dll`, `iconengines/qsvgicon.dll`):**
+  - **Upstream Project:** The Qt Project (`https://code.qt.io/cgit/qt/qtsvg.git`, official ICU-free `5.15.2` `win64_mingw81` ABI)
+  - **License:** `LGPL-3.0-only` (full `COPYING.LGPL-3.0` shipped at repository root; dynamically linked Ring 3 PE32+ DLLs under `\APEX\QT5\`).
+- **Isolated Upstream KDE Plasma Breeze `kstyle` `QStylePlugin` (`\APEX\QT5\styles\breeze.dll`):**
+  - **Upstream Project:** KDE Community `plasma/breeze` (`https://invent.kde.org/plasma/breeze`)
+  - **Pinned Version:** `v5.27.11` (commit `e0174c02cee9aa6f1b73aac18bb8a6331e17c1f2`)
+  - **Source Tarball:** `breeze-5.27.11.tar.xz` (`https://download.kde.org/Attic/plasma/5.27.11/breeze-5.27.11.tar.xz`), SHA-256 `14756a2fe5bc3db11ca954ff0df9b98e8d78ada4b231111780c42ee627dd4cab`
+  - **License & Isolation Boundary:** `GPL-2.0-or-later` (mixed `GPL-2.0-only` / `GPL-2.0-or-later` / `GPL-3.0-only` + BSD/MIT upstream `LICENSES/`). Built reproducibly (`Build 1 == Build 2`) by `tools/m70_qt_style/build_breeze_style.py` exclusively as an isolated runtime `QStylePlugin` DLL (`\APEX\QT5\styles\breeze.dll`) with `kdecoration`, X11/xcb, `KWindowSystem`, `QtQuick`, and D-Bus disabled via MIT compatibility headers in `third_party/breeze/shim/`. Zero GPL code is ever linked into any Paragon OS MIT binary. Distributed builds accompany `breeze.dll` with `m70-breeze-5.27.11-corresponding-source.tar.gz` and `COPYING.GPL-3.0`.
+- **Curated KDE `breeze-icons` Subset (Light + Dark, `<= 8 MiB` FAT32-Flattened):**
+  - **Upstream Project:** KDE Community `frameworks/breeze-icons` (`https://invent.kde.org/frameworks/breeze-icons`)
+  - **Pinned Version:** `v5.116.0` (commit `433620b2c3523aa57e68ead5056492af3720341a`)
+  - **Source Tarball:** `breeze-icons-5.116.0.tar.xz` (`https://download.kde.org/Attic/frameworks/5.116/breeze-icons-5.116.0.tar.xz`), SHA-256 `bd41fad0135606ce0a00a395aaf88cb0a7989f998cfb44cd6e0b777fb75bf3d2`
+  - **License:** `LGPL-3.0-or-later` (`COPYING.LIB` and `COPYING-ICONS` retained alongside staged icons; POSIX symlinks deterministically flattened into `aliases.map` by `tools/m70_qt_style/stage_breeze_icons.py`).
