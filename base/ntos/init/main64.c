@@ -1734,7 +1734,7 @@ static BOOLEAN is_valid_qual_pe_path64(PCSTR p) {
 }
 
 static void run_prompt64(void) {
-    char line[64];
+    char line[128];
     Hal64Puts("\n[PHASE 8 AMD64 GRAPHICAL SERVER READY] Type 'cmd', 'guiapp', 'gui', or 'help'.\n");
 
     for (;;) {
