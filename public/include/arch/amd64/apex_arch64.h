@@ -402,6 +402,9 @@ typedef struct _APEX64_CREATE_PROC_OUT {
 #define SYSCALL64_SHELL_EXEC             0x2023U
 #define SYSCALL64_CSPRNG_GEN             0x2024U
 #define SYSCALL64_CSPRNG_INFO            0x2025U
+#define SYSCALL64_KLOG_QUERY             0x2026U
+#define SYSCALL64_KLOG_WRITE_DBG         0x2027U
+#define SYSCALL64_SYSMON_POOL_TAGS       0x2028U
 
 /* Milestone 61: Unified Block Device, Volume & Partition Manager Syscalls (0x2030..0x2039) */
 #define SYSCALL64_BLK_LIST_DISKS         0x2030U

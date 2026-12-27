@@ -7,6 +7,7 @@
  * ============================================================================ */
 #include "apex_m68.h"
 #include "apex_m67.h"
+#include "apex_klog.h"
 
 #ifndef APEX_HOST_BUILD
 extern void Hal64Puts(const char *s);
@@ -40,6 +41,8 @@ static M68_DEBUGGER_FN      g_DebuggerFn = NULL;
 static M68_CRASH_RECORD     g_CrashRing[M68_CRASH_LOG_CAP];
 static uint32_t             g_CrashWriteIdx = 0U;
 static uint32_t             g_CrashCount = 0U;
+static uint8_t              g_LastCrashKlogTail[M68_MINIDUMP_KLOG_TAIL_MAX];
+static uint32_t             g_LastCrashKlogTailBytes = 0U;
 
 void M68Initialize(void) {
     m68_zero(&g_M68Stats, sizeof(g_M68Stats));
@@ -269,6 +272,10 @@ void M68CrashCollectOutOfProcess(uint32_t pid, const char *proc_name,
         slot->RawStackCount = 0U;
     }
 
+    /* Rev 4: Copy trailing <= 16 KiB of static .bss klog ring buffer (zero heap) */
+    g_LastCrashKlogTailBytes = 0U;
+    KlogCopyCrashTail(g_LastCrashKlogTail, M68_MINIDUMP_KLOG_TAIL_MAX, &g_LastCrashKlogTailBytes);
+
     g_CrashWriteIdx++;
     if (g_CrashCount < M68_CRASH_LOG_CAP) g_CrashCount++;
     g_M68Stats.OutOfProcCrashes++;
@@ -299,6 +306,17 @@ void M68CrashBuildMinidumpHeader(const M68_CRASH_RECORD *rec, uint32_t cpu_count
         out_hdr->FaultRsp      = rec->Context.Rsp;
         out_hdr->FaultCr2      = rec->Context.Cr2;
     }
+    out_hdr->KlogTailOffset = (uint32_t)sizeof(M68_MINIDUMP_HDR);
+    out_hdr->KlogTailBytes  = g_LastCrashKlogTailBytes;
+}
+
+BOOLEAN M68CrashGetLastKlogTail(uint8_t *out_buf, uint32_t cap, uint32_t *out_bytes) {
+    if (out_bytes) *out_bytes = 0U;
+    if (!out_buf || cap == 0U || g_LastCrashKlogTailBytes == 0U) return FALSE;
+    uint32_t n = (g_LastCrashKlogTailBytes < cap) ? g_LastCrashKlogTailBytes : cap;
+    for (uint32_t i = 0U; i < n; ++i) out_buf[i] = g_LastCrashKlogTail[i];
+    if (out_bytes) *out_bytes = n;
+    return TRUE;
 }
 
 void M68TriggerNmiAllCpuDump(uint32_t cpu_count) {
