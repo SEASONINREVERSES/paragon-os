@@ -295,10 +295,10 @@ void mainCRTStartup(void) {
         desk_u32_to_str((uint32_t)wa_h, wab, sizeof(wab));
         desk_puts(hOut, "[PARAGONDESK] READY workarea=");
         desk_puts(hOut, wb); desk_puts(hOut, "x"); desk_puts(hOut, wab);
-        desk_puts(hOut, " res="); desk_puts(hOut, wb); desk_puts(hOut, "x"); desk_puts(hOut, hb);
+        desk_puts(hOut, " boot_ok=1 res="); desk_puts(hOut, wb); desk_puts(hOut, "x"); desk_puts(hOut, hb);
         desk_puts(hOut, " user="); desk_puts(hOut, user);
         desk_puts(hOut, " host="); desk_puts(hOut, host);
-        desk_puts(hOut, " boot_ok=1\r\n");
+        desk_puts(hOut, "\r\n");
         ExitProcess(0);
     } else {
         desk_puts(hOut, "[PARAGONDESK] INIT_FAIL\r\n");

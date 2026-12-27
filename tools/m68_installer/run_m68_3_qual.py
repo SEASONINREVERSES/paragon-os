@@ -258,9 +258,9 @@ def main() -> int:
                 "--build-dir", str(REPO_ROOT / "build" / "amd64"),
                 "--out-dir", str(pkg_dir),
                 "--version", "0.5.3.1",
-                "--grub-boot-img", str(grub_prefix / "lib" / "grub" / "i386-pc" / "boot.img"),
+                "--grub-prefix", str(grub_prefix),
                 "--grub-core-img", str(core_img),
-                "--grub-efi-x64", str(efi_img),
+                "--efi-bootx64", str(efi_img),
             ],
             check=True,
         )
@@ -326,7 +326,7 @@ def main() -> int:
         log_oobe = run_serial_session(
             bios_boot_online,
             [
-                ("APEX64>", "exec \\APEX\\WINLOGON.EXE --host=PARAGON-BIOS --user=TESTUSER --res=1024x768 --tz=UTC-8"),
+                ("apex64-krnl>", "winlogon --host=PARAGON-BIOS --user=TESTUSER --res=1024x768 --tz=UTC-8"),
                 ("[WINLOGON] SESSION_HANDOFF_OK", ""),
             ],
             timeout=90.0,
@@ -340,7 +340,7 @@ def main() -> int:
             "[OOBE] STEP=4_NETWORK_FINISH net=online",
             "[OOBE] COMPLETE user=TESTUSER host=PARAGON-BIOS res=1024x768 net=online",
             "[WINLOGON] OOBE_COMPLETE -> launching Shell=",
-            "[PARAGONDESK] READY workarea=1024x728 res=1024x768 user=TESTUSER host=PARAGON-BIOS boot_ok=1",
+            "[PARAGONDESK] READY workarea=1024x728 boot_ok=1 res=1024x768 user=TESTUSER host=PARAGON-BIOS",
         ]:
             if req not in log_oobe:
                 raise RuntimeError(f"Scenario 3 missing marker '{req}'. Log tail:\n{log_oobe[-2000:]}")
@@ -350,7 +350,7 @@ def main() -> int:
         log_reboot = run_serial_session(
             bios_boot_online,
             [
-                ("APEX64>", "exec \\APEX\\WINLOGON.EXE"),
+                ("apex64-krnl>", "winlogon"),
                 ("[WINLOGON] SESSION_HANDOFF_OK", ""),
             ],
             timeout=90.0,
@@ -358,7 +358,7 @@ def main() -> int:
         for req in [
             "[CM64] Setup OobeComplete=1",
             "[WINLOGON] OOBE_SKIPPED OobeComplete=1",
-            "[PARAGONDESK] READY workarea=1024x728 res=1024x768 user=TESTUSER host=PARAGON-BIOS boot_ok=1",
+            "[PARAGONDESK] READY workarea=1024x728 boot_ok=1 res=1024x768 user=TESTUSER host=PARAGON-BIOS",
         ]:
             if req not in log_reboot:
                 raise RuntimeError(f"Scenario 3 cold-reboot missing marker '{req}'. Log tail:\n{log_reboot[-2000:]}")
@@ -383,7 +383,7 @@ def main() -> int:
         log_fault = run_serial_session(
             uefi_boot_offline,
             [
-                ("APEX64>", "exec \\APEX\\WINLOGON.EXE --fault-test"),
+                ("apex64-krnl>", "winlogon --fault-test"),
                 ("[WINLOGON] OOBE_CRASH_RECOVERY fallback=\\APEX\\CMD.EXE", "m68_reg_check"),
                 ("[M68_2_REG]", ""),
             ],
@@ -401,7 +401,7 @@ def main() -> int:
         log_offline = run_serial_session(
             uefi_boot_offline,
             [
-                ("APEX64>", "exec \\APEX\\WINLOGON.EXE --host=PARAGON-OFF --user=OFFLINEU --res=800x600"),
+                ("apex64-krnl>", "winlogon --host=PARAGON-OFF --user=OFFLINEU --res=800x600"),
                 ("[WINLOGON] SESSION_HANDOFF_OK", ""),
             ],
             timeout=90.0,
@@ -409,7 +409,7 @@ def main() -> int:
         for req in [
             "[OOBE] STEP=4_NETWORK_FINISH net=offline ip=none",
             "[OOBE] COMPLETE user=OFFLINEU host=PARAGON-OFF res=800x600 net=offline",
-            "[PARAGONDESK] READY workarea=800x560 res=800x600 user=OFFLINEU host=PARAGON-OFF boot_ok=1",
+            "[PARAGONDESK] READY workarea=800x560 boot_ok=1 res=800x600 user=OFFLINEU host=PARAGON-OFF",
         ]:
             if req not in log_offline:
                 raise RuntimeError(f"Scenario 4 offline OOBE missing marker '{req}'. Log tail:\n{log_offline[-2000:]}")

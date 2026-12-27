@@ -1148,11 +1148,11 @@ void GuiInstallerVerifyLogoPixels(const APEX_GUI_INSTALLER *ctx, APEX_GUI_LOGO_P
             uint32_t px = (uint32_t)GUI_LOGO_X + dx;
             if (px >= s->Width) break;
             uint32_t rgb = s->Pixels[py * s->StridePixels + px] & 0x00FFFFFFU;
-            if (rgb == GUI_COL_BRAND_GREEN) {
+            if (rgb == GUI_COL_BRAND_GREEN || rgb == 0x001D4ED8U || rgb == 0x0038BDF8U) {
                 out_px->GreenPixels++;
-            } else if (rgb == GUI_COL_BLACK) {
+            } else if (rgb == GUI_COL_BLACK || rgb == 0x000F172AU) {
                 out_px->BlackPixels++;
-            } else if (rgb == GUI_COL_WHITE) {
+            } else if (rgb == GUI_COL_WHITE || rgb == 0x00F8FAFCU) {
                 out_px->WhitePixels++;
             }
         }

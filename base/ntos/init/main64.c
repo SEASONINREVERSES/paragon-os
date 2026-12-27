@@ -2127,6 +2127,29 @@ static void run_prompt64(void) {
         } else if (str_eq(line, "m68_gui_install")) {
             BOOLEAN is_uefi = (g_Mb2Info64.Valid && g_Mb2Info64.HasEfi64) ? TRUE : FALSE;
             (void)M68GuiInstallerRun(is_uefi);
+        } else if (str_eq(line, "winlogon") ||
+                   (line[0] == 'w' && line[1] == 'i' && line[2] == 'n' && line[3] == 'l' &&
+                    line[4] == 'o' && line[5] == 'g' && line[6] == 'o' && line[7] == 'n' &&
+                    line[8] == ' ')) {
+            char wcmd[256];
+            const char *prefix = "WINLOGON.EXE";
+            SIZE_T wp = 0U;
+            while (prefix[wp] && wp + 1U < sizeof(wcmd)) { wcmd[wp] = prefix[wp]; wp++; }
+            if (line[8] == ' ') {
+                const char *rest = &line[8];
+                while (*rest && wp + 1U < sizeof(wcmd)) wcmd[wp++] = *rest++;
+            }
+            wcmd[wp] = '\0';
+            uint8_t *wbuf = NULL;
+            SIZE_T wsz = 0U;
+            NTSTATUS wl = Fat32ReadWholeFile("\\APEX\\WINLOGON.EXE", &wbuf, &wsz);
+            if (!NT_SUCCESS(wl) || !wbuf || wsz == 0U) {
+                Hal64Puts("[WINLOGON] Failed to load \\APEX\\WINLOGON.EXE\n");
+            } else {
+                NTSTATUS wex = STATUS_UNSUCCESSFUL;
+                (void)Ps64RunNativePeImageEx(wbuf, wsz, "WINLOGON.EXE", wcmd, &wex);
+                ExFreePoolWithTag(wbuf, FAT_POOL_TAG);
+            }
         } else if (line[0] == 'm' && line[1] == '6' && line[2] == '8' && line[3] == '_' &&
                    line[4] == 'i' && line[5] == 'n' && line[6] == 's' && line[7] == 't' &&
                    line[8] == 'a' && line[9] == 'l' && line[10] == 'l' && line[11] == ' ') {
