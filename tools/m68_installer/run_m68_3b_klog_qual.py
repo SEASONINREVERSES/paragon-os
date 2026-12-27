@@ -206,7 +206,7 @@ def main() -> int:
         print(f"[M68_3B_BIOS] PASS (fbcon screenshot={ppm_bios.stat().st_size}B, NTBTLOG.TXT={len(btlog)}B, rotated to NTBTLOG.OLD)", flush=True)
 
         # --- Pass 2: UEFI OVMF q35 + apex_verbose=1 ---
-        ovmf_code, ovmf_vars_tmpl, _ = m68_2.find_ovmf()
+        ovmf_mode, ovmf_code, ovmf_vars_tmpl = m68_2.find_ovmf()
         ovmf_vars = tdp / "OVMF_VARS.fd"
         shutil.copy2(ovmf_vars_tmpl, ovmf_vars)
         log_uefi = out_dir / "uefi_verbose_klog.log"
