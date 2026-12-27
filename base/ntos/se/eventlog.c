@@ -2,6 +2,9 @@
 #include "apex_hal.h"
 #include "apex_ke.h"
 #include "apex_eventlog.h"
+#if defined(__x86_64__) && !defined(APEX_HOST_BUILD)
+#include "apex_klog.h"
+#endif
 
 static EVENT_RECORD g_Events[EVENTLOG_MAX_ENTRIES];
 static ULONG        g_EventHead  = 0;
@@ -25,6 +28,11 @@ void EventLogWrite(ULONG event_id, EVENT_SEVERITY sev, PCSTR source, PCSTR messa
     g_Events[slot].TickTime = KeQuerySystemTicks();
     g_Events[slot].Source   = source  ? source  : "Kernel";
     g_Events[slot].Message  = message ? message : "";
+#if defined(__x86_64__) && !defined(APEX_HOST_BUILD)
+    uint8_t klvl = (sev == EventError) ? APEX_KLOG_LVL_ERROR :
+                   ((sev == EventWarn) ? APEX_KLOG_LVL_WARN : APEX_KLOG_LVL_INFO);
+    KlogWrite(klvl, source ? source : "EVENTLOG", 4U, 0U, message ? message : "");
+#endif
 }
 
 ULONG EventLogGetCount(void) {

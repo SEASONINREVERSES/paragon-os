@@ -8,6 +8,7 @@
 #include "apex_mm65.h"
 #include "apex_m66.h"
 #include "apex_m68.h"
+#include "apex_klog.h"
 #include "apex_csprng.h"
 #include "apex_blk.h"
 #include "apex_iso9660.h"
@@ -428,6 +429,7 @@ void Hal64PutChar(char c) {
     }
     while ((inb(COM1_PORT + 5) & 0x20U) == 0) {}
     outb(COM1_PORT, (uint8_t)c);
+    KlogFeedSerialChar(c);
 }
 
 void Hal64Puts(PCSTR s) {
@@ -3653,6 +3655,9 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
             case SYSCALL64_SYSMON_ENUM_PROCS:
             case SYSCALL64_SYSMON_TERMINATE:
             case SYSCALL64_SHELL_EXEC:
+            case SYSCALL64_KLOG_QUERY:
+            case SYSCALL64_KLOG_WRITE_DBG:
+            case SYSCALL64_SYSMON_POOL_TAGS:
                 return Sys64DispatchSysmon(ordinal, a0, a1, a2, a3);
             case SYSCALL64_CSPRNG_GEN:
             case SYSCALL64_CSPRNG_INFO:

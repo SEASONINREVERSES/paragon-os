@@ -56,6 +56,16 @@ menuentry "Paragon OS v__VERSION__ (Diagnostic Serial Shell)" --hotkey=d {
     fi
     boot
 }
+
+menuentry "Paragon OS v__VERSION__ (Verbose Boot / SOS)" --hotkey=v {
+    if [ "$grub_platform" = "efi" ]; then
+        set gfxpayload=800x600x32
+        multiboot2 /boot/apex_krnl64.elf apex_mode=release apex_verbose=1
+    else
+        multiboot /boot/apex_krnl64.elf apex_mode=release apex_verbose=1
+    fi
+    boot
+}
 """
 
 
@@ -208,7 +218,7 @@ def collect_repo_payload(
         "WINLOGON.EXE",
         "PRGNDESK.EXE",
         "OOBE.EXE",
-        "OOBE.EXE",
+        "KLOG.EXE",
         "FONTS.PAK",
         "ICONS.PAK",
     ]

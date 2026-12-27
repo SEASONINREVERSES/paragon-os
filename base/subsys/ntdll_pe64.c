@@ -11,6 +11,7 @@
 
 #define SYSCALL64_SYSMON_SNAPSHOT   0x2020ULL
 #define SYSCALL64_CSPRNG_GEN        0x2024ULL
+#define SYSCALL64_KLOG_QUERY        0x2026ULL
 #define STATUS_SUCCESS              ((int32_t)0x00000000)
 #define STATUS_INVALID_PARAMETER    ((int32_t)0xC000000D)
 #define STATUS_INFO_LENGTH_MISMATCH ((int32_t)0xC0000004)
@@ -206,6 +207,22 @@ __declspec(dllexport) NTSTATUS __stdcall NtQuerySystemInformation(
 
 __declspec(dllexport) NTSTATUS __stdcall NtClose(HANDLE Handle) {
     return CloseHandle(Handle) ? STATUS_SUCCESS : (NTSTATUS)0xC0000008;
+}
+
+__declspec(dllexport) NTSTATUS __stdcall NtQueryKlogRecords(
+    void *RequestInOut, void *OutRecords, ULONG MaxCount) {
+    if (!RequestInOut) return STATUS_INVALID_PARAMETER;
+    uint64_t ret;
+    register uint64_t r10 __asm__("r10") = (uint64_t)(uintptr_t)RequestInOut;
+    register uint64_t rdx __asm__("rdx") = (uint64_t)(uintptr_t)OutRecords;
+    register uint64_t r8  __asm__("r8")  = (uint64_t)MaxCount;
+    __asm__ __volatile__ (
+        "syscall"
+        : "=a"(ret)
+        : "a"(SYSCALL64_KLOG_QUERY), "r"(r10), "r"(rdx), "r"(r8)
+        : "rcx", "r11", "memory"
+    );
+    return (NTSTATUS)ret;
 }
 
 BOOL __stdcall DllMain(HINSTANCE hinst, DWORD reason, void *reserved) {

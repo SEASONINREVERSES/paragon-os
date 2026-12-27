@@ -33,6 +33,8 @@
 #include "apex_m66.h"
 #include "apex_m67.h"
 #include "apex_m68.h"
+#include "apex_klog.h"
+#include "apex_fbcon.h"
 #include "apex_csprng.h"
 #include "apex_atapi.h"
 #include "apex_iso9660.h"
@@ -181,6 +183,9 @@ static void parse_multiboot_cmdline64(uint64_t multiboot_magic, uint64_t mbi_phy
     } else if (cmdline_has_token(g_BootCmdline64, "apex_res=1280x720")) {
         g_BootResW64 = 1280U;
         g_BootResH64 = 720U;
+    }
+    if (cmdline_has_token(g_BootCmdline64, "apex_verbose=1")) {
+        KlogSetVerboseBoot(TRUE);
     }
     if (cmdline_has_token(g_BootCmdline64, "apex_mode=release")) {
         g_BootMode64 = APEX_BOOT_RELEASE;
@@ -2411,6 +2416,52 @@ static void run_prompt64(void) {
             NetPingGateway();
         } else if (str_eq(line, "eventlog")) {
             EventLogDump();
+        } else if (str_eq(line, "klog")) {
+            KlogDumpSerialSummary(24U);
+        } else if (str_eq(line, "klog-flush")) {
+            NTSTATUS fl_st = KlogFlushBootLogToDisk();
+            Hal64Puts("[KLOG64] NTBTLOG_FLUSH ok=");
+            Hal64Puts(NT_SUCCESS(fl_st) ? "1\n" : "0\n");
+        } else if (str_eq(line, "fbcon-replay")) {
+            PVIDEO_MODE_INFO vm = VideoGetModeInfo();
+            if (vm && vm->HardwareBacked) {
+                PCSTR fw_lbl = g_Mb2Info64.HasEfi64 ? "UEFI" : "BIOS";
+                PCSTR fb_lbl = (vm->Backend == VideoBackendUefiGop) ? "GOP" :
+                               ((vm->Backend == VideoBackendVirtioGpu2d) ? "VirtIO-GPU" : "BGA");
+                FbconInitialize(fw_lbl, fb_lbl, vm->Width, vm->Height, 256U);
+                FbconReplayFromKlog();
+                FBCON_STATS fbs;
+                FbconGetStats(&fbs);
+                Hal64Puts("[FBCON] REPLAY_OK records=");
+                Hal64PrintDec((uint64_t)fbs.RecordsRendered);
+                Hal64Puts(" scrolls="); Hal64PrintDec((uint64_t)fbs.ScrollCount);
+                Hal64Puts(" vram_readbacks="); Hal64PrintDec((uint64_t)fbs.VramReadbacks);
+                Hal64Puts("\n");
+            } else {
+                Hal64Puts("[FBCON] REPLAY_SKIP headless=1\n");
+            }
+        } else if (line[0]=='k' && line[1]=='l' && line[2]=='o' && line[3]=='g' &&
+                   line[4]=='-' && line[5]=='e' && line[6]=='x' && line[7]=='e' && line[8]=='c' &&
+                   (line[9]=='\0' || line[9]==' ')) {
+            char cmdline[160];
+            const char *pfx = "KLOG.EXE";
+            size_t ci = 0U;
+            while (pfx[ci] && ci + 1U < sizeof(cmdline)) { cmdline[ci] = pfx[ci]; ci++; }
+            if (line[9] == ' ' && line[10] != '\0') {
+                if (ci + 1U < sizeof(cmdline)) cmdline[ci++] = ' ';
+                const char *ap = &line[10];
+                while (*ap && ci + 1U < sizeof(cmdline)) cmdline[ci++] = *ap++;
+            }
+            cmdline[ci] = '\0';
+            uint8_t *kbuf = NULL;
+            SIZE_T ksz = 0U;
+            if (NT_SUCCESS(Fat32ReadWholeFile("\\APEX\\KLOG.EXE", &kbuf, &ksz)) && kbuf && ksz > 0U) {
+                NTSTATUS kex = STATUS_UNSUCCESSFUL;
+                (void)Ps64RunNativePeImageEx(kbuf, ksz, "KLOG.EXE", cmdline, &kex);
+                ExFreePoolWithTag(kbuf, FAT_POOL_TAG);
+            } else {
+                Hal64Puts("[KLOG] MISSING \\APEX\\KLOG.EXE\n");
+            }
         } else if (str_eq(line, "tjf-test")) {
             TjfRunSelfTest();
         } else if (str_eq(line, "setup")) {
@@ -2564,6 +2615,7 @@ static void run_prompt64(void) {
 }
 
 void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t kernel_stack_top) {
+    KlogInitialize();
     parse_multiboot_cmdline64(multiboot_magic, mbi_phys);
     Hal64InitSerial();
     Hal64Puts("\n============================================================\n");
@@ -2658,6 +2710,20 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
             Hal64PrintDec(mw); Hal64PutChar('x'); Hal64PrintDec(mh);
             Hal64Puts("x32 linear framebuffer mapped at 0xFFFF900000000000.\n");
         }
+        if (KlogIsVerboseBoot() && vm && vm->HardwareBacked) {
+            PCSTR fw_lbl = g_Mb2Info64.HasEfi64 ? "UEFI" : "BIOS";
+            PCSTR fb_lbl = (vm->Backend == VideoBackendUefiGop) ? "GOP" :
+                           ((vm->Backend == VideoBackendVirtioGpu2d) ? "VirtIO-GPU" : "BGA");
+            FbconInitialize(fw_lbl, fb_lbl, mw, mh, 256U);
+            FbconReplayFromKlog();
+            FBCON_STATS fbs;
+            FbconGetStats(&fbs);
+            Hal64Puts("[FBCON] VERBOSE_BOOT_ACTIVE records=");
+            Hal64PrintDec((uint64_t)fbs.RecordsRendered);
+            Hal64Puts(" res="); Hal64PrintDec(mw); Hal64PutChar('x'); Hal64PrintDec(mh);
+            Hal64Puts(" vram_readbacks="); Hal64PrintDec((uint64_t)fbs.VramReadbacks);
+            Hal64Puts("\n");
+        }
     } else if (g_BootMode64 == APEX_BOOT_RELEASE) {
         Hal64Puts("[RELEASE64] VIDEO_FALLBACK=headless (boot with -vga std for desktop)\n");
     }
@@ -2680,6 +2746,11 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
         ULONG rtype = 0U, rlen = 4U, oobe_val = 0U;
         BOOLEAN has_oobe = NT_SUCCESS(CmQueryValue("SYSTEM\\Setup", "OobeComplete", &rtype, &oobe_val, &rlen));
         if (has_oobe) {
+            if (disk_ok) {
+                NTSTATUS fl_st = KlogFlushBootLogToDisk();
+                Hal64Puts("[KLOG64] NTBTLOG_FLUSH ok=");
+                Hal64Puts(NT_SUCCESS(fl_st) ? "1\n" : "0\n");
+            }
             if (VideoGetModeInfo()->HardwareBacked) {
                 Win32kShowSplashScreen();
             }

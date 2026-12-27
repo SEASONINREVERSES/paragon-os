@@ -6,7 +6,7 @@
   "require_fixed_flags": false,
   "ordinal_policy": "append_only_never_renumber_never_recycle",
   "ordinal_base": 1,
-  "high_water_mark": 11,
+  "high_water_mark": 12,
   "forbidden_imports": [],
   "retired_ordinals": [],
   "exports": [
@@ -64,6 +64,12 @@
       "ordinal": 11,
       "name": "RtlZeroMemory",
       "kind": "CODE"
+    },
+    {
+      "ordinal": 12,
+      "name": "NtQueryKlogRecords",
+      "kind": "CODE",
+      "locked_in": "m68.3b"
     }
   ]
 }

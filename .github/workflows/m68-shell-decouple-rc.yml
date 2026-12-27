@@ -31,6 +31,7 @@ jobs:
             -Ipublic/include \
             tools/m68_shell_rc/host_m68_test.c \
             base/ntos/ke/amd64/m68_seh_winlogon.c \
+            base/ntos/ke/amd64/klog64.c \
             windows/core/m67_win32k.c \
             -o build_host_m68_test
           ./build_host_m68_test

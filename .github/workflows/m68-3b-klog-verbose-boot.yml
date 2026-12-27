@@ -1,0 +1,37 @@
+name: M68.3b — Verbose Boot (/SOS), klog64 Ring Buffer & KLOG.EXE
+
+on:
+  push:
+    branches: [ main, m68-3b-klog-verbose-boot ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  m68-3b-klog-verbose-boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain, GRUB 2.14, OVMF, mtools & QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential nasm gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
+            grub-pc-bin grub-efi-amd64-bin grub-common xorriso mtools dosfstools \
+            ovmf qemu-system-x86 python3 python3-pil fonts-dejavu-core
+
+      - name: Run Host ASan/UBSan klog64 + fbcon + MDMP 16 KiB Tail Tests
+        run: |
+          make host-check
+
+      - name: Build 64-bit Paragon OS kernel, NTDLL.DLL & KLOG.EXE
+        run: |
+          make -j$(nproc) ARCH=amd64 all
+          python3 tools/check_pe64_imports.py build/amd64 build/amd64/KLOG.EXE
+          python3 tools/verify_dll_contracts.py --dir build/amd64 --allow-legacy-flags
+
+      - name: Run BIOS + UEFI Live QEMU Verbose Boot & KLOG.EXE Qualification
+        run: |
+          python3 tools/m68_installer/run_m68_3b_klog_qual.py

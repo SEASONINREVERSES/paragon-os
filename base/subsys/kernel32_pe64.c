@@ -2221,6 +2221,13 @@ void OutputDebugStringA(const char *s) {
     while (s[n]) n++;
     uint32_t w = 0;
     WriteConsoleA((uint64_t)(uintptr_t)GetStdHandle((uint32_t)-11), s, n, &w, NULL);
+    {
+        uint64_t ret;
+        register uint64_t r10 __asm__("r10") = (uint64_t)(uintptr_t)s;
+        register uint64_t rdx __asm__("rdx") = 0ULL;
+        __asm__ __volatile__ ("syscall" : "=a"(ret) : "a"(0x2027ULL), "r"(r10), "r"(rdx) : "rcx", "r11", "memory");
+        (void)ret;
+    }
 }
 
 __attribute__((ms_abi))

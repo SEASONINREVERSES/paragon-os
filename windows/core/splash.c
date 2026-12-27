@@ -2,6 +2,10 @@
 #include "apex_hal.h"
 #include "apex_win32k.h"
 #include "apex_theme.h"
+#if defined(__x86_64__) && !defined(APEX_HOST_BUILD)
+#include "apex_klog.h"
+#include "apex_fbcon.h"
+#endif
 
 /*
  * Static, zero-delay boot splash screen (Milestone 30 / v0.4.0).
@@ -14,6 +18,17 @@ void Win32kShowSplashScreen(void) {
     if (!vm || !vm->HardwareBacked || !vm->Framebuffer) {
         return;
     }
+#if defined(__x86_64__) && !defined(APEX_HOST_BUILD)
+    if (KlogIsVerboseBoot()) {
+        if (!FbconIsActive()) {
+            const char *fb_n = (vm->Backend == VideoBackendUefiGop) ? "GOP" :
+                               ((vm->Backend == VideoBackendVirtioGpu2d) ? "VirtIO-GPU" : "BGA");
+            FbconInitialize("Paragon", fb_n, vm->Width, vm->Height, 256U);
+            FbconReplayFromKlog();
+        }
+        return;
+    }
+#endif
 
     const APEX_THEME *th = ThemeGetActive();
     LONG w = (LONG)vm->Width;
@@ -40,5 +55,20 @@ void Win32kShowSplashScreen(void) {
 #endif
     EngDrawRect(w / 2 - 140, h / 2 + 46, 280, 1, th->AccentColor);
     EngDrawText(w / 2 - 100, h / 2 + 60, "STARTING GRAPHICAL SHELL", 0xFFE2E8F0U, 0);
+#if defined(__x86_64__) && !defined(APEX_HOST_BUILD)
+    EngDrawText(w / 2 - 148, h - 28, "Press Esc or Tab for Verbose Boot Log", 0xFF64748BU, 0);
+#endif
     VideoPresentFull();
+#if defined(__x86_64__) && !defined(APEX_HOST_BUILD)
+    /* Non-blocking PS/2 hotkey check: Esc (0x01) or Tab (0x0F) switches to fbcon replay */
+    if ((HalInByte(0x64) & 0x01U) != 0U) {
+        uint8_t sc = HalInByte(0x60);
+        if (sc == 0x01U || sc == 0x0FU) {
+            const char *fb_n = (vm->Backend == VideoBackendUefiGop) ? "GOP" :
+                               ((vm->Backend == VideoBackendVirtioGpu2d) ? "VirtIO-GPU" : "BGA");
+            FbconInitialize("Paragon", fb_n, vm->Width, vm->Height, 256U);
+            FbconReplayFromKlog();
+        }
+    }
+#endif
 }

@@ -18,6 +18,7 @@
 #define M68_RAW_STACK_WORDS           8U
 #define M68_SEH_MAX_FRAMES            32U
 #define M68_MINIDUMP_SIZE_BYTES       (128U * 1024U)
+#define M68_MINIDUMP_KLOG_TAIL_MAX    (16U * 1024U)
 #define M68_MINIDUMP_SIGNATURE        0x504D444DU /* 'MDMP' */
 
 /* Winlogon Supervision Policy Actions */
@@ -98,6 +99,8 @@ typedef struct _M68_MINIDUMP_HDR {
     uint64_t FaultRip;
     uint64_t FaultRsp;
     uint64_t FaultCr2;
+    uint32_t KlogTailOffset;  /* Byte offset of trailing klog tail in 128 KiB MDMP */
+    uint32_t KlogTailBytes;   /* Bytes captured from static .bss klog ring (<= 16 KiB) */
 } M68_MINIDUMP_HDR;
 
 /* Syscall Request/Response Structs */
@@ -174,6 +177,7 @@ void     M68CrashCollectOutOfProcess(uint32_t pid, const char *proc_name,
 BOOLEAN  M68CrashGetLatest(M68_CRASH_RECORD *out_rec);
 void     M68CrashBuildMinidumpHeader(const M68_CRASH_RECORD *rec, uint32_t cpu_count,
                                      M68_MINIDUMP_HDR *out_hdr);
+BOOLEAN  M68CrashGetLastKlogTail(uint8_t *out_buf, uint32_t cap, uint32_t *out_bytes);
 void     M68TriggerNmiAllCpuDump(uint32_t cpu_count);
 
 /* Telemetry & Diagnostics */
