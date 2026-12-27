@@ -239,7 +239,8 @@ def compile_once(
     for h in qobj_headers:
         rel_id = h.relative_to(kstyle_dir).as_posix().replace("/", "_").replace(".", "_")
         moc_cpp = moc_dir / f"moc_{rel_id}.cpp"
-        cmd = [str(moc)] + defs + inc_flags + [str(h), "-o", str(moc_cpp)]
+        extra_moc = ["-b", "breezeshadowhelper.h"] if h.name == "breezemdiwindowshadow.h" else []
+        cmd = [str(moc)] + extra_moc + defs + inc_flags + [str(h), "-o", str(moc_cpp)]
         run_cmd(cmd, cwd=kstyle_dir, env=env)
         moc_srcs.append(moc_cpp)
 
