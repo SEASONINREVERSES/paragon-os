@@ -39,6 +39,8 @@ static uint8_t          g_KlogFlushBuf[32U * 1024U];
 #endif
 
 #ifdef APEX_HOST_BUILD
+__attribute__((weak)) BOOLEAN FbconIsActive(void) { return FALSE; }
+__attribute__((weak)) void FbconAppendRecord(const APEX_KLOG_RECORD *rec) { (void)rec; }
 static uint32_t g_HostMockBootMs = 0U;
 static uint8_t  g_HostMockIrql   = 0U;
 void KlogHostSetMockClock(uint32_t ms, uint8_t irql) {

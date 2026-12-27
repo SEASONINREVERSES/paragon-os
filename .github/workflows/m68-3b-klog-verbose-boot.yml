@@ -20,7 +20,7 @@ jobs:
           sudo apt-get install -y \
             build-essential nasm gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
             grub-pc-bin grub-efi-amd64-bin grub-common xorriso mtools dosfstools \
-            ovmf qemu-system-x86 python3
+            ovmf qemu-system-x86 python3 python3-pil fonts-dejavu-core
 
       - name: Run Host ASan/UBSan klog64 + fbcon + MDMP 16 KiB Tail Tests
         run: |
