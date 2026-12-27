@@ -261,6 +261,8 @@ def main() -> int:
         print(f"  {k:14s}: byte_identical={v['byte_identical']} size={v['build1_size']} sha256={v['build1_sha256']}")
     print(f"  fat32_members : all_identical={fat_cmp['all_identical']} count={fat_cmp['total_build1']}")
     print(f"  iso9660_members: all_identical={iso_cmp['all_identical']} count={iso_cmp['total_build1']}")
+    if not iso_cmp["all_identical"]:
+        print(f"  iso9660_diffs  : differing={iso_cmp['differing'][:10]} only_b1={iso_cmp['only_in_build1'][:5]} only_b2={iso_cmp['only_in_build2'][:5]}", file=sys.stderr)
     if man_err1 or man_err2:
         print(f"  manifest_errs : b1={man_err1} b2={man_err2}", file=sys.stderr)
     return 0 if overall_pass else 1

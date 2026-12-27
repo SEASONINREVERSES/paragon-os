@@ -52,7 +52,7 @@ static const char k_M68UefiGrubCfg[] =
     "    multiboot2 /boot/apex_krnl64.elf apex_mode=diag\n"
     "    boot\n"
     "}\n"
-    "menuentry \"Paragon OS v0.5.3.1 (Verbose Boot / SOS)\" --hotkey=v {\n"
+    "menuentry \"Paragon OS v0.5.3.1 (Verbose Boot / SOS)\" --hotkey=s {\n"
     "    multiboot2 /boot/apex_krnl64.elf apex_mode=release apex_verbose=1\n"
     "    boot\n"
     "}\n";
@@ -71,7 +71,7 @@ static const char k_M68BiosGrubCfg[] =
     "    multiboot /boot/apex_krnl64.elf apex_mode=diag\n"
     "    boot\n"
     "}\n"
-    "menuentry \"Paragon OS v0.5.3.1 (Verbose Boot / SOS)\" --hotkey=v {\n"
+    "menuentry \"Paragon OS v0.5.3.1 (Verbose Boot / SOS)\" --hotkey=s {\n"
     "    multiboot /boot/apex_krnl64.elf apex_mode=release apex_verbose=1\n"
     "    boot\n"
     "}\n";

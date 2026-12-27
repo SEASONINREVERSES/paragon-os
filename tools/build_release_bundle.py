@@ -30,6 +30,7 @@ import gzip
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import stat
 import struct
@@ -266,7 +267,7 @@ menuentry "Paragon OS v__APEX_VERSION__ (Diagnostic Serial Shell)" --hotkey=d {
     boot
 }
 
-menuentry "Paragon OS v__APEX_VERSION__ (Verbose Boot / SOS)" --hotkey=v {
+menuentry "Paragon OS v__APEX_VERSION__ (Verbose Boot / SOS)" --hotkey=s {
     if [ "$grub_platform" = "efi" ]; then
         set gfxpayload=800x600x32
         multiboot2 /boot/apex_krnl64.elf apex_mode=release apex_verbose=1
@@ -849,7 +850,122 @@ def build_iso(
         for p in sorted(iso_root.rglob("*")):
             os.utime(p, (sde, sde))
         os.utime(iso_root, (sde, sde))
+        # M68.4 / WO7: Make grub-mkrescue's embedded /efi.img 100% bit-for-bit
+        # deterministic by wrapping mformat (pinned FAT volume serial 0x5052474E)
+        # and mcopy (scrubbing FAT12/16/32 directory entry timestamps to sde).
+        wrap_bin = Path(td) / "det_bin"
+        wrap_bin.mkdir(parents=True, exist_ok=True)
+        real_mformat = shutil.which("mformat")
+        real_mcopy = shutil.which("mcopy")
+        if real_mformat:
+            mf_wrap = wrap_bin / "mformat"
+            mf_wrap.write_text(
+                f"#!/usr/bin/env bash\nexec {shlex.quote(real_mformat)} -N 5052474E \"$@\"\n",
+                encoding="utf-8",
+            )
+            mf_wrap.chmod(0o755)
+        if real_mcopy:
+            mc_wrap = wrap_bin / "mcopy"
+            mc_wrap.write_text(
+                f"""#!{sys.executable}
+import datetime as dt, os, struct, subprocess, sys
+
+rc = subprocess.call([{real_mcopy!r}] + sys.argv[1:])
+if rc != 0:
+    sys.exit(rc)
+
+img_path = None
+argv = sys.argv[1:]
+for idx, arg in enumerate(argv):
+    if arg == "-i" and idx + 1 < len(argv):
+        img_path = argv[idx + 1]
+    elif arg.startswith("-i") and len(arg) > 2:
+        img_path = arg[2:]
+
+if img_path and os.path.isfile(img_path):
+    sde = int(os.environ.get("SOURCE_DATE_EPOCH", "1735689600"))
+    t = dt.datetime.fromtimestamp(sde, tz=dt.timezone.utc)
+    dos_time = ((t.hour & 0x1F) << 11) | ((t.minute & 0x3F) << 5) | ((t.second // 2) & 0x1F)
+    dos_date = (((max(1980, t.year) - 1980) & 0x7F) << 9) | ((t.month & 0x0F) << 5) | (t.day & 0x1F)
+    data = bytearray(open(img_path, "rb").read())
+    if len(data) >= 512 and data[510] == 0x55 and data[511] == 0xAA:
+        bps = struct.unpack_from("<H", data, 11)[0] or 512
+        spc = data[13] or 1
+        rsvd = struct.unpack_from("<H", data, 14)[0]
+        nfats = data[16]
+        root_ents = struct.unpack_from("<H", data, 17)[0]
+        tot16 = struct.unpack_from("<H", data, 19)[0]
+        fatsz16 = struct.unpack_from("<H", data, 22)[0]
+        tot32 = struct.unpack_from("<I", data, 32)[0]
+        fatsz32 = struct.unpack_from("<I", data, 36)[0]
+        fatsz = fatsz16 if fatsz16 else fatsz32
+        tot_sec = tot16 if tot16 else tot32
+        root_secs = (root_ents * 32 + bps - 1) // bps
+        first_data = rsvd + nfats * fatsz + root_secs
+        nclust = max(0, (tot_sec - first_data) // spc)
+        fat_type = 12 if nclust < 4085 else (16 if nclust < 65525 else 32)
+        ser_off = 67 if fat_type == 32 else 39
+        if ser_off + 4 <= len(data):
+            struct.pack_into("<I", data, ser_off, 0x5052474E)
+        fat0 = rsvd * bps
+        def next_cl(c):
+            if c < 2:
+                return None
+            if fat_type == 12:
+                off = fat0 + c + (c // 2)
+                if off + 2 > len(data): return None
+                v = struct.unpack_from("<H", data, off)[0]
+                v = (v >> 4) if (c & 1) else (v & 0xFFF)
+                return None if v >= 0xFF8 or v < 2 else v
+            elif fat_type == 16:
+                off = fat0 + c * 2
+                if off + 2 > len(data): return None
+                v = struct.unpack_from("<H", data, off)[0]
+                return None if v >= 0xFFF8 or v < 2 else v
+            else:
+                off = fat0 + c * 4
+                if off + 4 > len(data): return None
+                v = struct.unpack_from("<I", data, off)[0] & 0x0FFFFFFF
+                return None if v >= 0x0FFFFFF8 or v < 2 else v
+        visited = set()
+        def scrub_region(start, length):
+            for off in range(start, min(start + length, len(data) - 31), 32):
+                b0 = data[off]
+                if b0 == 0x00:
+                    break
+                if b0 == 0xE5:
+                    continue
+                attr = data[off + 11]
+                if (attr & 0x0F) == 0x0F:
+                    continue
+                data[off + 13] = 0
+                struct.pack_into("<HHH", data, off + 14, dos_time, dos_date, dos_date)
+                struct.pack_into("<HH", data, off + 22, dos_time, dos_date)
+                if (attr & 0x10) and data[off:off+2] not in (b". ", b".."):
+                    lo = struct.unpack_from("<H", data, off + 26)[0]
+                    hi = struct.unpack_from("<H", data, off + 20)[0] if fat_type == 32 else 0
+                    cl = (hi << 16) | lo
+                    while cl is not None and cl not in visited:
+                        visited.add(cl)
+                        c_off = (first_data + (cl - 2) * spc) * bps
+                        scrub_region(c_off, spc * bps)
+                        cl = next_cl(cl)
+        if fat_type == 32:
+            cl = struct.unpack_from("<I", data, 44)[0]
+            while cl is not None and cl not in visited:
+                visited.add(cl)
+                c_off = (first_data + (cl - 2) * spc) * bps
+                scrub_region(c_off, spc * bps)
+                cl = next_cl(cl)
+        else:
+            scrub_region((rsvd + nfats * fatsz) * bps, root_secs * bps)
+        open(img_path, "wb").write(data)
+""",
+                encoding="utf-8",
+            )
+            mc_wrap.chmod(0o755)
         env = os.environ.copy()
+        env["PATH"] = str(wrap_bin) + os.pathsep + env.get("PATH", "")
         env["SOURCE_DATE_EPOCH"] = str(sde)
         env["TZ"] = "UTC"
         env["LC_ALL"] = "C"

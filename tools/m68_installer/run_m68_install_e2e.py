@@ -522,7 +522,7 @@ def main() -> int:
                 ("apex64-krnl>", "shutdown"),
             ],
             work, out_dir, "m68_4_uefi_vm3_verbose_reboot",
-            grub_hotkey="v",
+            grub_hotkey="s",
             screendump_after_step=0,
         )
         (out_dir / "matrix_b_vm3_verbose_reboot.log").write_text(log_b3, encoding="utf-8")
