@@ -969,6 +969,29 @@ if img_path and os.path.isfile(img_path):
         env["SOURCE_DATE_EPOCH"] = str(sde)
         env["TZ"] = "UTC"
         env["LC_ALL"] = "C"
+        cc = shutil.which("gcc") or shutil.which("cc")
+        if cc:
+            shim_c = Path(td) / "det_time.c"
+            shim_so = Path(td) / "det_time.so"
+            shim_c.write_text(
+                "#include <stdlib.h>\n"
+                "#include <time.h>\n"
+                "time_t time(time_t *tloc) {\n"
+                "    const char *e = getenv(\"SOURCE_DATE_EPOCH\");\n"
+                "    time_t v = e ? (time_t)strtoll(e, NULL, 10) : 1735689600;\n"
+                "    if (tloc) *tloc = v;\n"
+                "    return v;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            cres = subprocess.run(
+                [cc, "-shared", "-fPIC", "-O2", "-o", str(shim_so), str(shim_c)],
+                capture_output=True,
+                text=True,
+            )
+            if cres.returncode == 0 and shim_so.is_file():
+                prev_preload = env.get("LD_PRELOAD", "")
+                env["LD_PRELOAD"] = f"{shim_so}:{prev_preload}" if prev_preload else str(shim_so)
         res = subprocess.run(
             [
                 mkrescue,
