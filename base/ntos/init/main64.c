@@ -2406,6 +2406,14 @@ static void run_prompt64(void) {
                             : ((x < y && y < 17U) ? ((x + 1U == y) ? 0xFF10141AU : 0xF0FFFFFFU) : 0x00000000U);
                     }
                 }
+                static BOOLEAN m69_demo_wnds = FALSE;
+                if (!m69_demo_wnds) {
+                    HWND w1 = Win32kCreateWindow("Qt5 Widget Window", 280, 140, 340, 220, 0);
+                    Win32kSetWindowTextLines(w1, "paragon-deco inactive frame", "32-bpp premultiplied ARGB atlas", "Zero Ring 0 SVG/XML/FP/SSE");
+                    HWND w2 = Win32kCreateWindow("Paragon Win32 App", 80, 70, 330, 210, 0);
+                    Win32kSetWindowTextLines(w2, "paragon-deco active frame", "ARGB HCURSOR + Shell_NotifyIcon", "M69 Styling Floor Active");
+                    m69_demo_wnds = TRUE;
+                }
                 uint64_t hc = 0ULL;
                 if (M69CursorCreate(0U, 24U, 24U, 0U, 0U, 0U, m69_cur_px, &hc) == STATUS_SUCCESS) {
                     (void)M69CursorSetActive(0U, hc);
