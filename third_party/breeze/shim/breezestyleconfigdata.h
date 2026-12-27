@@ -4,6 +4,7 @@
 
 #include <QColor>
 #include <QStringList>
+#include <KSharedConfig>
 
 namespace Breeze {
 
@@ -35,6 +36,7 @@ public:
     }
 
     void load() {}
+    KSharedConfig::Ptr sharedConfig() const { return KSharedConfig::openConfig(); }
     void save() {}
 
     static int shadowStrength() { return 255; }
