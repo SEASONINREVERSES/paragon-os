@@ -468,6 +468,7 @@ C_SRCS := \
     base/setup/installer_logo.c \
     base/setup/install_engine.c \
     base/setup/install_pkg.c \
+    base/setup/install_engine_m68.c \
     base/setup/m41_selftest.c \
     base/setup/gui_installer.c \
     base/setup/m42_selftest.c \

@@ -1,0 +1,61 @@
+name: M68.2 — Multi-Bus Self-Contained Install Engine (BIOS + UEFI)
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  m68-2-install-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain, GRUB 2.14, OVMF, gdisk, dosfstools & QEMU
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential gcc-mingw-w64-x86-64 nasm python3 python3-pil \
+            grub-pc-bin grub-efi-amd64-bin grub-common xorriso mtools \
+            dosfstools gdisk qemu-system-x86 ovmf fonts-dejavu-core
+
+      - name: Host ASan+UBSan M68.2 Install Engine Suite (8/8 checks)
+        run: |
+          python3 - << 'EOF'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "tools")
+          import mkinstallpkg
+          items = [
+              mkinstallpkg.PayloadItem("SYS", "\\boot\\apex_krnl64.elf", b"\x7fELF" + b"KRNL" * 2048),
+              mkinstallpkg.PayloadItem("SYS", "\\APEX\\SYSTEM.HIV", b"NOT_APXH_INITIAL_STUB"),
+              mkinstallpkg.PayloadItem("SYS", "\\APEX\\QT5\\platforms\\qwindows.dll", b"MZ" + b"QWIN" * 1024),
+              mkinstallpkg.PayloadItem("ESP", "\\EFI\\BOOT\\BOOTX64.EFI", b"MZ" + b"UEFI" * 1024),
+              mkinstallpkg.PayloadItem("BOOT", "\\boot\\grub\\i386-pc\\boot.img", b"\xeb\x63" + b"\x90" * 508 + b"\x55\xaa"),
+              mkinstallpkg.PayloadItem("BOOT", "\\boot\\grub\\i386-pc\\core.img", b"GRUBCORE" * 512),
+          ]
+          out = Path("/tmp/m68_2_host_pkg")
+          out.mkdir(parents=True, exist_ok=True)
+          mkinstallpkg.build_package_from_items(items, out, "0.5.3.1")
+          EOF
+          gcc -DAPEX_HOST_BUILD -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Ipublic/include \
+            tools/m68_installer/host_m68_2_engine_test.c \
+            base/setup/install_engine_m68.c \
+            base/setup/install_pkg.c \
+            drivers/storage/blk_core.c \
+            drivers/storage/part_mgr.c \
+            drivers/fs/fat32.c \
+            lib/apex_cmlib/cmlib.c \
+            -o /tmp/host_m68_2_engine_test
+          /tmp/host_m68_2_engine_test /tmp/m68_2_host_pkg/INSTALL.MAN /tmp/m68_2_host_pkg/PARAGON.PKG
+
+      - name: Build 64-bit Paragon OS kernel and runtime binaries
+        run: |
+          make -j$(nproc) ARCH=amd64 all
+
+      - name: Run 4-Bus Dual-Firmware QEMU Install & ISO-Detached Cold-Boot Qualification
+        run: |
+          python3 tools/m68_installer/run_m68_2_qual.py

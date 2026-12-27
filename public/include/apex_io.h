@@ -268,8 +268,16 @@ NTSTATUS AtaSlaveFlush(void);
 
 NTSTATUS Fat32DriverEntry(void);
 struct _APEX_BLOCK_DEV;
+typedef NTSTATUS (*FAT32_STREAM_READ_FN)(void *ctx, uint64_t offset, void *buf, uint32_t len);
+
 NTSTATUS Fat32MountBlockDev(struct _APEX_BLOCK_DEV *bdev);
+void     Fat32CommitPrimaryVolume(void);
 void     Fat32RestorePrimaryVolume(void);
+NTSTATUS Fat32WriteStreamFile(PCSTR path,
+                              uint64_t size,
+                              ULONG disposition,
+                              FAT32_STREAM_READ_FN read_cb,
+                              void *read_ctx);
 BOOLEAN  Fat32IsMounted(void);
 NTSTATUS Fat32ListDirectory(PCSTR path);
 NTSTATUS Fat32ReadWholeFile(PCSTR path, uint8_t **out_buffer, SIZE_T *out_size);

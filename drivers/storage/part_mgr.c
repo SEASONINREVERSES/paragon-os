@@ -714,6 +714,15 @@ static NTSTATUS pm_format_fat32_slice(APEX_BLOCK_DEV *slice, uint64_t hidden_lba
         if (next_fat == fat_sz) break;
         fat_sz = next_fat;
     }
+    /* Break any +/-1 sector fixed-point oscillation by guaranteeing fat_sz >= needed_fat */
+    for (uint32_t it = 0U; it < 4U; ++it) {
+        if (total_sec <= reserved + num_fats * fat_sz) return STATUS_INVALID_PARAMETER;
+        uint32_t data_sec = total_sec - reserved - (num_fats * fat_sz);
+        clusters = data_sec / spc;
+        uint32_t needed_fat = ((clusters + 2U) * 4U + 511U) / 512U;
+        if (needed_fat <= fat_sz) break;
+        fat_sz = needed_fat;
+    }
     if (clusters < 65525U) return STATUS_INVALID_PARAMETER;
 
     /* Format 11-char uppercase FAT volume label */

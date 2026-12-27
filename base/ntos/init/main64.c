@@ -37,6 +37,7 @@
 #include "apex_atapi.h"
 #include "apex_iso9660.h"
 #include "apex_install_pkg.h"
+#include "apex_install_m68.h"
 #include "apex_blk.h"
 #include "apex_ahci.h"
 #include "apex_pcie.h"
@@ -341,6 +342,26 @@ static void mount_hive_readonly64(void) {
     if (NT_SUCCESS(Fat32ReadWholeFile("\\APEX\\SYSTEM.HIV", &hiv_buf, &hiv_sz))) {
         if (NT_SUCCESS(CmLoadHiveFromBuffer(hiv_buf, hiv_sz))) {
             Hal64Puts("[CM64] Mounted \\APEX\\SYSTEM.HIV from FAT32 disk.\n");
+            ULONG rtype = 0U, rlen = 4U, oobe_val = 0xFFFFFFFFU;
+            if (NT_SUCCESS(CmQueryValue("SYSTEM\\Setup", "OobeComplete", &rtype, &oobe_val, &rlen)) &&
+                rtype == REG_DWORD && rlen == 4U) {
+                char ver_buf[32];
+                char sh_buf[64];
+                ULONG vlen = sizeof(ver_buf), slen = sizeof(sh_buf);
+                ver_buf[0] = '\0'; sh_buf[0] = '\0';
+                (void)CmQueryValue("SYSTEM\\Setup", "InstallVersion", &rtype, ver_buf, &vlen);
+                (void)CmQueryValue("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon",
+                                   "Shell", &rtype, sh_buf, &slen);
+                ver_buf[sizeof(ver_buf) - 1U] = '\0';
+                sh_buf[sizeof(sh_buf) - 1U] = '\0';
+                Hal64Puts("[CM64] Setup OobeComplete=");
+                Hal64PrintDec(oobe_val);
+                Hal64Puts(" InstallVersion=");
+                Hal64Puts(ver_buf[0] ? ver_buf : "none");
+                Hal64Puts(" Shell=");
+                Hal64Puts(sh_buf[0] ? sh_buf : "none");
+                Hal64Puts("\n");
+            }
         } else {
             Hal64Puts("[RELEASE64] WARN: failed to parse \\APEX\\SYSTEM.HIV\n");
         }
@@ -2063,6 +2084,108 @@ static void run_prompt64(void) {
                 Hal64PrintHex((uint64_t)(uint32_t)dst);
                 Hal64Puts("\n");
             }
+        } else if (str_eq(line, "m68_disks")) {
+            BOOLEAN is_uefi = (g_Mb2Info64.Valid && g_Mb2Info64.HasEfi64) ? TRUE : FALSE;
+            M68_INSTALL_DISK_CANDIDATE cands[APEX_BLK_MAX_DISKS];
+            uint32_t cnt = M68InstallEnumerateDisks(M68_INST_MIN_BASE_MIB * 1024ULL * 1024ULL,
+                                                    is_uefi, cands, APEX_BLK_MAX_DISKS);
+            Hal64Puts("[M68_2_DISKS] count="); Hal64PrintDec(cnt);
+            Hal64Puts(" fw="); Hal64Puts(is_uefi ? "uefi" : "bios"); Hal64Puts("\n");
+            for (uint32_t i = 0U; i < cnt; ++i) {
+                Hal64Puts("  disk="); Hal64PrintDec(cands[i].DiskId);
+                Hal64Puts(" name="); Hal64Puts(cands[i].Name);
+                Hal64Puts(" bus="); Hal64Puts(ApexBlkBusName(cands[i].BusType));
+                Hal64Puts(" mib="); Hal64PrintDec(cands[i].TotalMiB);
+                Hal64Puts(" scheme="); Hal64Puts(ApexPartSchemeName(cands[i].Scheme));
+                Hal64Puts(" eligible="); Hal64PrintDec(cands[i].Eligible ? 1U : 0U);
+                if (!cands[i].Eligible) {
+                    Hal64Puts(" reason="); Hal64Puts(cands[i].RejectReason);
+                }
+                Hal64Puts("\n");
+            }
+        } else if (str_eq(line, "m68_reg_check")) {
+            ULONG rtype = 0U, rlen = 4U, oobe_val = 0xFFFFFFFFU, cur_s = 0U, def_s = 0U, lkg_s = 0U;
+            char ver_buf[32]; char sh_buf[64];
+            ver_buf[0] = '\0'; sh_buf[0] = '\0';
+            BOOLEAN has_oobe = NT_SUCCESS(CmQueryValue("SYSTEM\\Setup", "OobeComplete", &rtype, &oobe_val, &rlen));
+            ULONG vlen = sizeof(ver_buf), slen = sizeof(sh_buf);
+            (void)CmQueryValue("SYSTEM\\Setup", "InstallVersion", &rtype, ver_buf, &vlen);
+            (void)CmQueryValue("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", "Shell", &rtype, sh_buf, &slen);
+            rlen = 4U; (void)CmQueryValue("SYSTEM\\Select", "Current", &rtype, &cur_s, &rlen);
+            rlen = 4U; (void)CmQueryValue("SYSTEM\\Select", "Default", &rtype, &def_s, &rlen);
+            rlen = 4U; (void)CmQueryValue("SYSTEM\\Select", "LastKnownGood", &rtype, &lkg_s, &rlen);
+            Hal64Puts("[M68_2_REG] has_oobe="); Hal64PrintDec(has_oobe ? 1U : 0U);
+            Hal64Puts(" OobeComplete="); Hal64PrintDec(oobe_val);
+            Hal64Puts(" InstallVersion="); Hal64Puts(ver_buf[0] ? ver_buf : "none");
+            Hal64Puts(" Shell="); Hal64Puts(sh_buf[0] ? sh_buf : "none");
+            Hal64Puts(" Select="); Hal64PrintDec(cur_s); Hal64PutChar('/');
+            Hal64PrintDec(def_s); Hal64PutChar('/'); Hal64PrintDec(lkg_s);
+            Hal64Puts("\n");
+        } else if (line[0] == 'm' && line[1] == '6' && line[2] == '8' && line[3] == '_' &&
+                   line[4] == 'i' && line[5] == 'n' && line[6] == 's' && line[7] == 't' &&
+                   line[8] == 'a' && line[9] == 'l' && line[10] == 'l' && line[11] == ' ') {
+            /* Syntax: m68_install <disk_name> [bios|uefi|auto] [cancel] */
+            char dname[16]; char mode_str[16]; char opt3[16];
+            dname[0] = '\0'; mode_str[0] = '\0'; opt3[0] = '\0';
+            const char *p = &line[12];
+            while (*p == ' ') p++;
+            SIZE_T k = 0U;
+            while (*p && *p != ' ' && k + 1U < sizeof(dname)) dname[k++] = *p++;
+            dname[k] = '\0';
+            while (*p == ' ') p++;
+            k = 0U;
+            while (*p && *p != ' ' && k + 1U < sizeof(mode_str)) mode_str[k++] = *p++;
+            mode_str[k] = '\0';
+            while (*p == ' ') p++;
+            k = 0U;
+            while (*p && *p != ' ' && k + 1U < sizeof(opt3)) opt3[k++] = *p++;
+            opt3[k] = '\0';
+
+            int32_t did = ApexBlkFindByName(dname);
+            BOOLEAN is_uefi = (g_Mb2Info64.Valid && g_Mb2Info64.HasEfi64) ? TRUE : FALSE;
+            M68_INSTALL_MODE mode = M68_INSTALL_MODE_AUTO;
+            if (str_eq(mode_str, "bios")) mode = M68_INSTALL_MODE_BIOS_MBR;
+            else if (str_eq(mode_str, "uefi")) mode = M68_INSTALL_MODE_UEFI_GPT;
+            BOOLEAN confirm = str_eq(opt3, "cancel") ? FALSE : TRUE;
+
+            uint8_t *man_buf = NULL;
+            SIZE_T man_sz = 0U;
+            M68_INSTALL_RESULT ires;
+            for (SIZE_T z = 0U; z < sizeof(ires); ++z) ((uint8_t *)&ires)[z] = 0U;
+            NTSTATUS ist = STATUS_OBJECT_NAME_NOT_FOUND;
+
+            if (did < 0) {
+                ist = STATUS_OBJECT_NAME_NOT_FOUND;
+            } else if (Iso9660IsMounted() &&
+                       NT_SUCCESS(Iso9660ReadWholeFile("\\INSTALL\\INSTALL.MAN", &man_buf, &man_sz)) &&
+                       man_buf != NULL) {
+                M68_INSTALL_OPTIONS iopts;
+                for (SIZE_T z = 0U; z < sizeof(iopts); ++z) ((uint8_t *)&iopts)[z] = 0U;
+                iopts.TargetDiskId   = (uint32_t)did;
+                iopts.Mode           = mode;
+                iopts.FirmwareIsUefi = is_uefi;
+                iopts.ConfirmWipe    = confirm;
+                iopts.UnattendedOobe = FALSE;
+                iopts.InstallVersion = "0.5.3.1";
+                iopts.Hostname       = "PARAGON-PC";
+                iopts.ManifestBuf    = (const char *)man_buf;
+                iopts.ManifestSize   = man_sz;
+                iopts.PkgReadFn      = install_pkg_iso_read_cb;
+                iopts.PkgReadCtx     = (void *)"\\INSTALL\\PARAGON.PKG";
+                ist = M68InstallRun(&iopts, &ires);
+                ExFreePoolWithTag(man_buf, FAT_POOL_TAG);
+            }
+
+            Hal64Puts("[M68_2_INSTALL] disk="); Hal64Puts(dname);
+            Hal64Puts(" outcome="); Hal64Puts(M68InstallOutcomeName(ires.Outcome));
+            Hal64Puts(" stage="); Hal64Puts(M68InstallStageName(ires.FailedStage));
+            Hal64Puts(" status="); Hal64PrintHex((uint64_t)(uint32_t)ist);
+            Hal64Puts(" modified="); Hal64PrintDec(ires.TargetModified ? 1U : 0U);
+            Hal64Puts(" uefi="); Hal64PrintDec(ires.UsedUefiGpt ? 1U : 0U);
+            Hal64Puts(" files="); Hal64PrintDec(ires.FilesInstalled);
+            Hal64Puts(" verified="); Hal64PrintDec(ires.FilesVerified);
+            Hal64Puts(" reg="); Hal64PrintDec(ires.RegistrySeeded ? 1U : 0U);
+            Hal64Puts("\n");
         } else if (ApexShellHandleStorageCmd(line)) {
             /* Handled by base/ntos/init/shell64_storage.c */
         } else if (str_eq(line, "net-info")) {

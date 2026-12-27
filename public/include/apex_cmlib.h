@@ -52,6 +52,15 @@ NTSTATUS CmlibBuilderAddValue(CMLIB_BUILDER *builder,
                               const uint8_t *data,
                               uint32_t data_len);
 NTSTATUS CmlibParseInfManifest(CMLIB_BUILDER *builder, const char *inf_text, SIZE_T inf_len);
+NTSTATUS CmlibBuilderLoadFromHive(CMLIB_BUILDER *builder,
+                                  const uint8_t *hive_data,
+                                  SIZE_T hive_size);
+NTSTATUS CmlibBuilderSetValue(CMLIB_BUILDER *builder,
+                              PCSTR key_name,
+                              PCSTR value_name,
+                              uint32_t type,
+                              const uint8_t *data,
+                              uint32_t data_len);
 NTSTATUS CmlibBuilderFinalize(const CMLIB_BUILDER *builder,
                               uint8_t *out_buf,
                               SIZE_T out_capacity,
