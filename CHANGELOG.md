@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.3.1] - 2026-12-26 (AMD64 — Bootable Installer, Ring 3 OOBE & Verbose Boot Telemetry, M68.1–M68.4)
+### Added
+- **M68.1 — Bootable Installer Media & Deterministic Payload (`36da76a`, PR #35):** Deterministic 4 KiB-aligned `PARAGON.PKG` + `INSTALL.MAN` (`tools/mkinstallpkg.py`), `apex_mode=install` boot mode, dual-firmware ISO9660 `D:\` mount (`atapi0` / `ahci_cd0`), read-only media guard, and FIPS 180-4 SHA-256 manifest verification.
+- **M68.2 — Multi-Bus Self-Install Engine (`2c3f6e2`, PR #36):** Whole-disk clean install engine (`install64.c`) across IDE ATA, SATA/AHCI, NVMe 1.4, and VirtIO-SCSI; MBR (BIOS) and GPT/ESP/SYS (UEFI) partitioning, FAT32 formatting, streaming SHA-256-verified extraction, GRUB `i386-pc` & `x86_64-efi` bootloader installation, and `SYSTEM.HIV` first-boot seeding (`OobeComplete=0`).
+- **M68.3 — 6-Page Graphical Installer & Ring 3 OOBE (`29cec54`, PR #37):** 6-page BGA/UEFI GOP graphical installer (`gui_installer.c`) with zero-write cancel (`Esc`) and ACPI S5 shutdown; Ring 3 `OOBE.EXE` (`apps/oobe/paragon_oobe.c`) dispatched by `WINLOGON.EXE` on `OobeComplete=0` with atomic `SYSTEM.HIV` flush (`OobeComplete=1`), auto-logon into `PRGNDESK.EXE`, and cold-reboot persistence.
+- **M68.3b — Verbose Boot (`/SOS`), Kernel Telemetry Ring Buffer & `KLOG.EXE` (`62755a4`, PR #38):** Zero-heap 128 KiB Ring 0 `klog64.c` ring buffer with 16 KiB `'MDMP'` crash-tail export, RAM-buffered `fbcon.c` (`apex_verbose=1`, zero VRAM readbacks), GRUB Entry 4 (`Verbose Boot / SOS`), `\APEX\NTBTLOG.TXT` + `.OLD` rotation, `NTDLL.DLL` export #12 (`SystemKernelLogInformation`), and Ring 3 `KLOG.EXE`.
+- **M68.4 — Dual-Firmware 3-VM E2E Qualification & Hybrid RC ISO (PR #39):** Dual `i386-pc` + `x86_64-efi` GRUB 2.14 offline build (`fetch_m44_grub.sh`), `release_payload_manifest.json` (`m68-4-v1`) + `build_release_bundle.py` embedding `/INSTALL/{PARAGON.PKG,INSTALL.MAN}` and M68 executables, `run_m68_install_e2e.py`, and `m68-4-install-oobe-rc-qual` in `release-candidate.yml`.
+
 ## [0.5.3] - 2026-12-24 (AMD64 — NT Fundamentals Overhaul, M65–M68)
 ### Added
 - **M65 — Memory Manager Overhaul:** Per-process VAD tree (`mm_vad64.c`), 4-state PFN lifecycle, slab-backed Process Heap, shared Section Objects with COW & demand-zero guard-stack growth, mandatory 4-byte pool tags, `mm-stats`, and `pool-tags`.

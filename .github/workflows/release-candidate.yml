@@ -6,7 +6,7 @@ on:
       expected_version:
         description: 'Expected contents of VERSION file (workflow never creates Git tags)'
         required: true
-        default: '0.5.3'
+        default: '0.5.3.1'
         type: string
       timeout_seconds:
         description: 'Per-boot QEMU timeout in seconds for exact-media qualification'
@@ -787,3 +787,57 @@ jobs:
             build/m49-rc-qual-out/m49_qt_qual_report.json
             build/m49-rc-qual-out/*.log
             build/m49-rc-qual-out/*.ppm
+
+  m68-4-install-oobe-rc-qual:
+    name: M68.4 Exact-Media Dual-Firmware 3-VM Install & OOBE Gate
+    needs: wo7-reproducible-rc-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download exact immutable RC bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: rc-release-bundle-v${{ inputs.expected_version }}
+          path: build/amd64/release-v${{ inputs.expected_version }}
+
+      - name: Verify immutable RC bundle SHA-256 pre-qualification
+        env:
+          VER: ${{ inputs.expected_version }}
+        run: |
+          set -euo pipefail
+          (cd "build/amd64/release-v${VER}" && sha256sum -c "apex-os-v${VER}-SHA256SUMS.txt")
+
+      - name: Install host QEMU, OVMF & GPT/FAT32 tools (qualification runtime only)
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends             qemu-system-x86 ovmf mtools dosfstools gdisk python3
+
+      - name: Run M68.4 Dual-Firmware 3-VM E2E Qualification on exact immutable RC ISO
+        env:
+          VER: ${{ inputs.expected_version }}
+        run: |
+          set -euo pipefail
+          python3 -B tools/m68_installer/run_m68_install_e2e.py --self-test
+          python3 -B tools/m68_installer/run_m68_install_e2e.py             --iso "build/amd64/release-v${VER}/apex-os-v${VER}-amd64.iso"             --out-dir build/rc/m68-4-e2e             --timeout "${{ inputs.timeout_seconds }}"
+
+      - name: Re-verify immutable RC bundle SHA-256 post-qualification
+        env:
+          VER: ${{ inputs.expected_version }}
+        run: |
+          set -euo pipefail
+          (cd "build/amd64/release-v${VER}" && sha256sum -c "apex-os-v${VER}-SHA256SUMS.txt")
+
+      - name: Upload M68.4 RC E2E qualification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc-m68-4-install-oobe-qual-v${{ inputs.expected_version }}
+          if-no-files-found: ignore
+          path: |
+            build/rc/m68-4-e2e/*.log
+            build/rc/m68-4-e2e/*.json
+            build/rc/m68-4-e2e/*.ppm

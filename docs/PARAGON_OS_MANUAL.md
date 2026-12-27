@@ -1,6 +1,6 @@
-# Paragon OS — Operating & Developer Manual (`v0.5.3`)
+# Paragon OS — Operating & Developer Manual (`v0.5.3.1`)
 
-**Applies to:** Paragon OS **`v0.5.3`** (`AMD64` / `x86_64`)  
+**Applies to:** Paragon OS **`v0.5.3.1`** (`AMD64` / `x86_64`)  
 **Repository:** [`SEASONINREVERSES/paragon-os`](https://github.com/SEASONINREVERSES/paragon-os)  
 **Maintenance Policy:** Living document — updated alongside every milestone and release.
 
@@ -8,7 +8,7 @@
 
 ## 1. System Requirements
 
-Paragon OS `v0.5.3` is qualified for **QEMU (`qemu-system-x86_64`)** on both Legacy BIOS (`-machine pc`) and 64-bit UEFI OVMF (`-machine q35`). Because the driver stack targets QEMU-emulated hardware (PCI `virtio-gpu` 2D / UEFI GOP / BGA, SATA/AHCI 1.3.1, NVMe 1.4, VirtIO-SCSI 1.0+, IDE ATA/ATAPI, PCI xHCI, Realtek RTL8139, and Intel ICH AC'97), **projected bare-metal requirements** (for future physical GPU and broader NIC/audio drivers) are established first below and used directly to size the **current QEMU VM specifications**.
+Paragon OS `v0.5.3.1` is qualified for **QEMU (`qemu-system-x86_64`)** on both Legacy BIOS (`-machine pc`) and 64-bit UEFI OVMF (`-machine q35`). Because the driver stack targets QEMU-emulated hardware (PCI `virtio-gpu` 2D / UEFI GOP / BGA, SATA/AHCI 1.3.1, NVMe 1.4, VirtIO-SCSI 1.0+, IDE ATA/ATAPI, PCI xHCI, Realtek RTL8139, and Intel ICH AC'97), **projected bare-metal requirements** (for future physical GPU and broader NIC/audio drivers) are established first below and used directly to size the **current QEMU VM specifications**.
 
 ### 1.1 Projected Bare-Metal Requirements (Post-Driver-Expansion Baseline)
 
@@ -350,3 +350,11 @@ qemu-system-x86_64 \
 | **`Makefile` errors out with GNU Make version error** | Grouped multi-output targets (`&:`) require **GNU Make `4.3+`**. | Upgrade `make` (`sudo apt-get install make` on Ubuntu 22.04+ / Debian 12+ x86_64). |
 | **Disk image corrupted after forced VM power-off** | Interrupted FAT32 write before clean `shutdown` / `reboot`. | Run `fsck.fat -n apex_disk64.img` on the host to inspect; restore from a clean backup or run `launch-apex-os.sh --reset-disk --force`. |
 | **Need full boot logs for a bug report** | Default QEMU console scrolls past early boot diagnostics. | Add `-serial file:apex-serial.log` to QEMU and inspect `[DBG_LOAD]`, `[STUB_HIT]`, `[DBG_CRASH]`, `[ATAPI]`, `[ISO9660]`, and `[RELEASE64]` lines. |
+
+---
+
+## Installer, First-Boot OOBE & Verbose Boot Telemetry (`v0.5.3.1`)
+
+- **Hybrid BIOS + UEFI Installer ISO:** Select GRUB Entry 2 (`Install Paragon OS v0.5.3.1 (Graphical Installer)`, hotkey `i`) to launch the 6-page graphical installer (`apex_mode=install apex_gui=1`). Pressing `Esc` before confirming erases zero sectors. Supports whole-disk clean install to IDE ATA, SATA/AHCI, NVMe 1.4, and VirtIO-SCSI targets (MBR on Legacy BIOS, GPT + ESP + SYS on UEFI OVMF).
+- **First-Boot OOBE (`\APEX\OOBE.EXE`):** After detaching the installer ISO and booting the installed disk, `WINLOGON.EXE` detects `OobeComplete=0` and launches `OOBE.EXE` (Welcome, Hostname/User identity, Resolution/Timezone, Online/Offline network check). On completion, `SYSTEM.HIV` is flushed atomically (`OobeComplete=1`) and `PRGNDESK.EXE` launches automatically on that boot and all subsequent cold reboots.
+- **Verbose Boot (`/SOS`) & Kernel Telemetry (`\APEX\KLOG.EXE`):** Select GRUB Entry 4 (`Verbose Boot / SOS`, hotkey `v`, `apex_verbose=1`) for live RAM-buffered framebuffer boot logging (zero VRAM readbacks). Run `run-pe \APEX\KLOG.EXE --boot` to inspect the 128 KiB Ring 0 telemetry ring buffer, or `klog-flush` to persist `\APEX\NTBTLOG.TXT` (rotating the prior boot log to `\APEX\NTBTLOG.OLD`).

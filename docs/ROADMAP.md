@@ -1,4 +1,4 @@
-# Paragon OS Roadmap (`v0.5.3` & Beyond)
+# Paragon OS Roadmap (`v0.5.3.1` & Beyond)
 
 This roadmap tracks the completed **`v0.5.1` (`M51`–`M59`)**, **`v0.5.1.1` (`M60`–`M60.5`)**, **`v0.5.2` (`M61`–`M64`)**, and **`v0.5.3` (`M65`–`M68`)** milestone series, along with post-`v0.5.3` development tracks. Complete historical milestone records (`M1`–`M50`) and earlier published baselines (`v0.4.0`–`v0.5.0`, frozen `i386-freeze-v0.2.38c`) are preserved in [`docs/HISTORY.md`](HISTORY.md).
 
@@ -7,10 +7,20 @@ This roadmap tracks the completed **`v0.5.1` (`M51`–`M59`)**, **`v0.5.1.1` (`M
 - **AMD64 Sole Active Kernel:** All active kernel work targets **AMD64 (`x86_64`)** (`ARCH ?= amd64`, GNU Make `4.3+`). Standalone i386 remains frozen at `i386-freeze-v0.2.38c` (`42b154e`, mirrored in [`SEASONINREVERSES/paragon-os-i386`](https://github.com/SEASONINREVERSES/paragon-os-i386)) with build-only smoke in CI.
 - **Out-of-the-Box Upstream Bundling (`v0.5.1+`):** Ship all qualified runtime components (11 core/subsystem PE64 DLLs, Ring 3 utility suite, Qt `5.15.2`, Wine `10.0` PE64 DLLs, MIT Tier 2 DLLs, and MinGW runtime) directly in the default release disk image via a single declarative staging manifest (`tools/release_payload_manifest.json`) with full `GPL-3.0` / `GPL-2.0` / `LGPL-3.0` / `LGPL-2.1` / `MPL-2.0` compliance.
 - **Source-Informed Honesty & Provenance:** Source-informed implementations are never labeled clean-room. Every upstream component is tracked in `third_party/UPSTREAM_MANIFEST.json`, `THIRD_PARTY_LICENSES.md`, and `tools/verify_m31_reuse_controls.py`.
-- **ABI & Security Invariants:** Preserve all `331` locked `v0.4.5` core DLL ordinals plus append-only WO 5 contracts across all 11 PE64 DLLs (`782` locked exports at `v0.5.3`), strict kernel W^X and `EFER.NXE`, zero Ring 0 FP/SSE instructions, zero `KeUserModeCallback()`, and zero-leak Ring 3 teardown (WO 6).
+- **ABI & Security Invariants:** Preserve all `331` locked `v0.4.5` core DLL ordinals plus append-only WO 5 contracts across all 11 PE64 DLLs (`783` locked exports at `v0.5.3.1`), strict kernel W^X and `EFER.NXE`, zero Ring 0 FP/SSE instructions, zero `KeUserModeCallback()`, and zero-leak Ring 3 teardown (WO 6).
 - **3D & OpenGL Host Scope Policy:** Software OpenGL (`v0.5.6+`) targets Mesa Gallium `softpipe` PoC followed by `llvmpipe`. Hardware-accelerated 3D (`v0.6.x+`) targets strictly **x86_64 Linux + KVM** hosts (`virtio-gpu-gl`, Venus+Zink primary, VirGL secondary). Android / Termux / mobile container hosts are explicitly out of official scope.
 - **Living Operating Manual:** Keep [`docs/PARAGON_OS_MANUAL.md`](PARAGON_OS_MANUAL.md) up to date as new drivers, applications, CLI commands, and system requirements evolve.
 - **Release Gate Authority:** Merging, `VERSION` bumps, Git tagging, and GitHub Release publication require green single-SHA CI verification and explicit maintainer authorization.
+
+## Completed Release Extension: `v0.5.3.1` (`M68.1` – `M68.4`)
+
+| Milestone | Scope | Key Deliverables & CI Qualification | Status |
+| :--- | :--- | :--- | :--- |
+| **M68.1** | **Bootable Installer Media & Deterministic Payload** | Deterministic 4 KiB-aligned `PARAGON.PKG` + `INSTALL.MAN` (`tools/mkinstallpkg.py`), `apex_mode=install`, dual-firmware ISO9660 `D:\` mount (`atapi0` / `ahci_cd0`), read-only guard, and SHA-256 verification. | **Complete** (`36da76a`, PR #35) |
+| **M68.2** | **Multi-Bus Self-Install Engine** | `install64.c` whole-disk clean install across IDE ATA, SATA/AHCI, NVMe 1.4, and VirtIO-SCSI; MBR/GPT+ESP partitioning, FAT32 formatting, streaming verified extraction, GRUB `i386-pc` & `x86_64-efi` install, and `SYSTEM.HIV` seeding (`OobeComplete=0`). | **Complete** (`2c3f6e2`, PR #36) |
+| **M68.3** | **6-Page Graphical Installer & Ring 3 OOBE** | 6-page BGA/GOP graphical installer (`gui_installer.c`, zero-write cancel + ACPI S5 shutdown) + Ring 3 `OOBE.EXE` -> atomic `SYSTEM.HIV` flush (`OobeComplete=1`) -> `PRGNDESK.EXE` auto-logon & cold-reboot persistence. | **Complete** (`29cec54`, PR #37) |
+| **M68.3b** | **Verbose Boot (`/SOS`) & Kernel Telemetry** | Zero-heap 128 KiB `klog64.c` ring buffer + 16 KiB `'MDMP'` crash tail, RAM-buffered `fbcon.c` (`apex_verbose=1`, zero VRAM readbacks), GRUB Entry 4, `\APEX\NTBTLOG.TXT` rotation, `NTDLL.DLL` export #12, and Ring 3 `KLOG.EXE`. | **Complete** (`62755a4`, PR #38) |
+| **M68.4** | **Dual-Firmware 3-VM E2E & Hybrid RC ISO** | Dual `i386-pc` + `x86_64-efi` GRUB 2.14 offline build, `release_payload_manifest.json` (`m68-4-v1`), `run_m68_install_e2e.py`, `m68-4-install-oobe-e2e.yml`, and `m68-4-install-oobe-rc-qual` in `release-candidate.yml`. | **Complete** (PR #39) |
 
 ## Completed Release Cycle: `v0.5.1` (`M51` – `M59`)
 

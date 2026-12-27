@@ -57,7 +57,7 @@ menuentry "Paragon OS v__VERSION__ (Diagnostic Serial Shell)" --hotkey=d {
     boot
 }
 
-menuentry "Paragon OS v__VERSION__ (Verbose Boot / SOS)" --hotkey=v {
+menuentry "Paragon OS v__VERSION__ (Verbose Boot / SOS)" --hotkey=s {
     if [ "$grub_platform" = "efi" ]; then
         set gfxpayload=800x600x32
         multiboot2 /boot/apex_krnl64.elf apex_mode=release apex_verbose=1

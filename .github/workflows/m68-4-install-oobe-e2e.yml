@@ -1,0 +1,60 @@
+name: M68.4 Dual-Firmware 3-VM Install & OOBE E2E Qualification
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  m68-4-install-oobe-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build & QEMU/OVMF/GPT/FAT32 qualification toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc gcc-mingw-w64-x86-64 nasm make python3 python3-pil fonts-dejavu-core \
+            qemu-system-x86 ovmf grub-pc-bin grub-efi-amd64-bin grub-common xorriso \
+            mtools dosfstools gdisk
+
+      - name: Run M68.4 offline self-tests
+        run: |
+          python3 -B tools/m68_installer/run_m68_install_e2e.py --self-test
+          python3 -B tools/build_release_bundle.py --self-test
+          python3 -B tools/verify_m43_release_audit.py --self-test
+
+      - name: Build Paragon OS AMD64 kernel & PE64 userland
+        run: |
+          make -j$(nproc) ARCH=amd64 build/amd64/apex_krnl64.elf \
+            build/amd64/KERNEL32.DLL build/amd64/MSVCRT.DLL build/amd64/USER32.DLL \
+            build/amd64/GDI32.DLL build/amd64/WS2_32.DLL build/amd64/IPHLPAPI.DLL \
+            build/amd64/SHELL32.DLL build/amd64/BCRYPT.DLL build/amd64/CRYPT32.DLL \
+            build/amd64/NTDLL.DLL build/amd64/ADVAPI32.DLL \
+            build/amd64/CMD.EXE build/amd64/APEXEXP.EXE build/amd64/APEXTMGR.EXE \
+            build/amd64/APEXWEB.EXE build/amd64/DISKPART.EXE \
+            build/amd64/WINLOGON.EXE build/amd64/PRGNDESK.EXE \
+            build/amd64/OOBE.EXE build/amd64/KLOG.EXE \
+            build/amd64/SYSTEM.HIV
+
+      - name: Run M68.4 Dual-Firmware 3-VM E2E Qualification (BIOS IDE + UEFI AHCI + UEFI NVMe)
+        run: |
+          python3 -B tools/m68_installer/run_m68_install_e2e.py \
+            --out-dir build/amd64/m68-4-e2e \
+            --timeout 120
+
+      - name: Upload M68.4 E2E logs, report & screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m68-4-install-oobe-e2e-artifacts
+          if-no-files-found: ignore
+          path: |
+            build/amd64/m68-4-e2e/*.log
+            build/amd64/m68-4-e2e/*.json
+            build/amd64/m68-4-e2e/*.ppm

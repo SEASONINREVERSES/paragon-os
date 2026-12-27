@@ -1,6 +1,6 @@
-# Paragon OS `v0.5.3` — Quick Start Guide
+# Paragon OS `v0.5.3.1` — Quick Start Guide
 
-This guide walks through downloading, verifying, booting, and using the published **[Paragon OS `v0.5.3` (AMD64)](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.3)** VM release bundle. For the full operating manual (system requirements, `DISKPART.EXE`, `CMD.EXE`, M65–M68 diagnostics, and Windows PE64 debugging), see [`docs/PARAGON_OS_MANUAL.md`](PARAGON_OS_MANUAL.md).
+This guide walks through downloading, verifying, booting, and using the published **[Paragon OS `v0.5.3.1` (AMD64)](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.3.1)** VM release bundle. For the full operating manual (system requirements, `DISKPART.EXE`, `CMD.EXE`, M65–M68 diagnostics, and Windows PE64 debugging), see [`docs/PARAGON_OS_MANUAL.md`](PARAGON_OS_MANUAL.md).
 
 > **Scope note:** `v0.5.3` is a QEMU virtual machine release (`-machine pc` Legacy BIOS and `-machine q35` 64-bit UEFI OVMF) — **not** a bare-metal PC OS. It runs as a single-user local session with no persistent multi-user accounts, playback-only Intel ICH AC'97 audio, and 2D-only display backends (`virtio-gpu` 2D / UEFI GOP / BGA). Keep **ISO preview mode** (this bundle) separate from **disposable VM disk installation & ISO-detached BIOS/UEFI boot** (Section 7).
 
@@ -11,12 +11,12 @@ This guide walks through downloading, verifying, booting, and using the publishe
   - Fedora: `sudo dnf install qemu-system-x86 edk2-ovmf`
   - Arch Linux: `sudo pacman -S qemu-system-x86 edk2-ovmf`
 - **Windows hosts:** A convenience launcher (`launch-apex-os.bat`) is included in the bundle, though Linux `x86_64` (`launch-apex-os.sh`) is the CI-qualified host environment.
-- **Tested VM specification (`v0.5.3`):**
+- **Tested VM specification (`v0.5.3.1`):**
   - **Legacy BIOS (`-machine pc`):** `qemu64` CPU, `512M` RAM (minimum `256M`), `-vga std` (BGA) or `-vga none -device virtio-gpu-pci` (`800x600`, `1024x768`, or `1280x720` 32-bpp), `512 MiB` writable VFAT LFN FAT32 primary disk (`C:\`), read-only ATAPI ISO9660 CD-ROM (`D:\`), optional RTL8139 SLIRP NIC (`-netdev user,id=net0 -device rtl8139,netdev=net0`), PCI `qemu-xhci` USB HID/MSC, and `AC97` audio.
   - **64-bit UEFI OVMF (`-machine q35`):** OVMF firmware (`OVMF_CODE.fd`), SATA/AHCI (`ich9-ahci`) or NVMe (`-device nvme`), UEFI GOP linear framebuffer, and GPT/ESP installed-disk boot.
   - *Building from source* requires **GNU Make `4.3+`** on Linux `x86_64`; see [`../README.md`](../README.md).
 
-## 2. Download, Verify & Extract (`v0.5.3`)
+## 2. Download, Verify & Extract (`v0.5.3.1`)
 
 Download `apex-os-v0.5.3-amd64.tar.gz` or `apex-os-v0.5.3-amd64.zip` together with `apex-os-v0.5.3-SHA256SUMS.txt` from [Release `v0.5.3`](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.3).
 
