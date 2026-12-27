@@ -128,7 +128,7 @@ def main() -> int:
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=lf, stderr=subprocess.STDOUT)
             try:
                 cur = wait_for_marker(log_bios, "[FBCON] VERBOSE_BOOT_ACTIVE", 35.0, 0)
-                cur = wait_for_marker(log_bios, "apex64>", 25.0, cur)
+                cur = wait_for_marker(log_bios, "apex64-krnl>", 25.0, cur)
 
                 # Capture QMP screenshot of verbose boot fbcon
                 qmp_screendump(qmp_sock, ppm_bios)
@@ -221,7 +221,7 @@ def main() -> int:
             proc = subprocess.Popen(ucmd, stdin=subprocess.PIPE, stdout=lf, stderr=subprocess.STDOUT)
             try:
                 cur = wait_for_marker(log_uefi, "[FBCON] VERBOSE_BOOT_ACTIVE", 45.0, 0)
-                cur = wait_for_marker(log_uefi, "apex64>", 25.0, cur)
+                cur = wait_for_marker(log_uefi, "apex64-krnl>", 25.0, cur)
                 qmp_screendump(qmp_uefi, ppm_uefi)
                 assert ppm_uefi.is_file() and ppm_uefi.stat().st_size > 100000, "UEFI fbcon screenshot missing/empty"
                 send_cmd(proc, "halt")
