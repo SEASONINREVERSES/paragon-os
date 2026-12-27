@@ -182,4 +182,9 @@ BOOLEAN  M42RunKernelSelfTest(void);
 void     M44RunInteractiveInstaller(uint32_t mode_flags, uint32_t fail_after_writes);
 #endif
 
+
+#if defined(__x86_64__) && !defined(APEX_HOST_BUILD)
+BOOLEAN M68GuiInstallerRun(BOOLEAN is_uefi);
+#endif
+
 #endif /* APEX_GUI_INSTALLER_H */

@@ -463,6 +463,11 @@ typedef struct _APEX64_CREATE_PROC_OUT {
 #define SYSCALL64_M68_REPORT_CRASH       0x2075U
 #define SYSCALL64_M68_QUERY_STATS        0x2076U
 #define SYSCALL64_M68_TRIGGER_ROLLBACK   0x2077U
+/* Milestone 68.3: Ring 3 Registry Persistence & Display Mode Syscalls */
+#define SYSCALL64_M68_REG_QUERY          0x2078U
+#define SYSCALL64_M68_REG_SET            0x2079U
+#define SYSCALL64_M68_REG_FLUSH          0x207AU
+#define SYSCALL64_M68_SET_DISPLAY_MODE   0x207BU
 
 /* M66 Modular Syscall Dispatchers & Safe User-Copy Primitives */
 BOOLEAN  Arch64CopyFromUser(uint64_t user_ptr, void *kbuf, SIZE_T len);

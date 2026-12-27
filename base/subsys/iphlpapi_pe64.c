@@ -164,7 +164,8 @@ IPH_EXPORT uint32_t IPH_API GetAdaptersInfo(IP_ADAPTER_INFO *pAdapterInfo, uint3
     }
     APEX_NET_LIVE_INFO info;
     iph_zero(&info, sizeof(info));
-    if (iph_syscall4(SYSCALL64_NET_GET_INFO, (uint64_t)(uintptr_t)&info, sizeof(info), 0ULL, 0ULL) < 0) {
+    if (iph_syscall4(SYSCALL64_NET_GET_INFO, (uint64_t)(uintptr_t)&info, sizeof(info), 0ULL, 0ULL) < 0 ||
+        !info.HardwarePresent) {
         return ERROR_NO_DATA;
     }
     iph_zero(pAdapterInfo, sizeof(IP_ADAPTER_INFO));

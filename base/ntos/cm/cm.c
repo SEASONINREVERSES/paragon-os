@@ -3,6 +3,7 @@
 #include "apex_ke.h"
 #include "apex_cm.h"
 #include "apex_cmlib.h"
+#include "apex_io.h"
 
 #define CM_POOL_TAG 0x206D4341U /* 'ACm ' */
 
@@ -56,6 +57,68 @@ NTSTATUS CmQueryValue(PCSTR key_path,
                            out_type,
                            out_buffer,
                            in_out_length);
+}
+
+NTSTATUS CmSetValue(PCSTR key_path,
+                    PCSTR value_name,
+                    ULONG type,
+                    const void *data,
+                    ULONG length) {
+    if (!key_path || !value_name) return STATUS_INVALID_PARAMETER;
+    if (length > 0U && !data) return STATUS_INVALID_PARAMETER;
+
+    CMLIB_BUILDER *bld = (CMLIB_BUILDER *)ExAllocatePoolWithTag(
+        sizeof(CMLIB_BUILDER), CM_POOL_TAG);
+    if (!bld) return STATUS_NO_MEMORY;
+
+    NTSTATUS st = STATUS_SUCCESS;
+    if (g_HiveLoaded && g_HiveBuffer && g_HiveSize >= sizeof(CM_HIVE_HEADER)) {
+        st = CmlibBuilderLoadFromHive(bld, g_HiveBuffer, g_HiveSize);
+    } else {
+        CmlibBuilderInit(bld);
+    }
+    if (NT_SUCCESS(st)) {
+        st = CmlibBuilderSetValue(bld, key_path, value_name, type, data, length);
+    }
+
+    uint8_t *tmp_out = NULL;
+    SIZE_T out_sz = 0U;
+    if (NT_SUCCESS(st)) {
+        const SIZE_T out_cap = 65536U;
+        tmp_out = (uint8_t *)ExAllocatePoolWithTag(out_cap, CM_POOL_TAG);
+        if (!tmp_out) {
+            st = STATUS_NO_MEMORY;
+        } else {
+            st = CmlibBuilderFinalize(bld, tmp_out, out_cap, &out_sz);
+        }
+    }
+
+    ExFreePoolWithTag(bld, CM_POOL_TAG);
+
+    if (NT_SUCCESS(st) && tmp_out && out_sz >= sizeof(CM_HIVE_HEADER)) {
+        st = CmLoadHiveFromBuffer(tmp_out, out_sz);
+    }
+    if (tmp_out) {
+        ExFreePoolWithTag(tmp_out, CM_POOL_TAG);
+    }
+    return st;
+}
+
+NTSTATUS CmFlushHiveToDisk(void) {
+    if (!g_HiveLoaded || !g_HiveBuffer || g_HiveSize < sizeof(CM_HIVE_HEADER)) {
+        return STATUS_INVALID_PARAMETER;
+    }
+    NTSTATUS st = CmlibValidateHive(g_HiveBuffer, g_HiveSize);
+    if (!NT_SUCCESS(st)) return st;
+#ifdef APEX_HOST_BUILD
+    return STATUS_SUCCESS;
+#else
+    /* Dual-copy atomic hive persistence: backup first, then primary SYSTEM.HIV */
+    st = Fat32WriteWholeFile("\\APEX\\SYSTEM.BAK", g_HiveBuffer, (uint32_t)g_HiveSize, 2U);
+    if (!NT_SUCCESS(st)) return st;
+    st = Fat32WriteWholeFile("\\APEX\\SYSTEM.HIV", g_HiveBuffer, (uint32_t)g_HiveSize, 2U);
+    return st;
+#endif
 }
 
 void CmDumpRegistry(void) {

@@ -183,4 +183,17 @@ void     M68DumpStats(void);
 BOOLEAN  M68RunKernelSelftest(void);
 #endif
 
+/* M68.3: Ring 3 Registry I/O Request Struct */
+#define M68_REG_KEY_MAX   128U
+#define M68_REG_VAL_MAX   64U
+#define M68_REG_DATA_MAX  256U
+
+typedef struct _M68_REG_IO_REQ {
+    char     KeyPath[M68_REG_KEY_MAX];
+    char     ValueName[M68_REG_VAL_MAX];
+    uint32_t Type;
+    uint32_t DataLength;
+    uint8_t  Data[M68_REG_DATA_MAX];
+} M68_REG_IO_REQ;
+
 #endif /* APEX_M68_H */

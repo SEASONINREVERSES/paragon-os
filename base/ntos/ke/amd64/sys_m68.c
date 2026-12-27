@@ -5,6 +5,8 @@
  * ============================================================================ */
 #include "arch/amd64/apex_arch64.h"
 #include "apex_m68.h"
+#include "apex_cm.h"
+#include "apex_win32k.h"
 
 NTSTATUS Sys64DispatchM68(uint64_t ordinal, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3) {
     (void)a2; (void)a3;
@@ -76,6 +78,42 @@ NTSTATUS Sys64DispatchM68(uint64_t ordinal, uint64_t a0, uint64_t a1, uint64_t a
                 if (!Arch64CopyToUser(a0, &v, sizeof(v))) return STATUS_ACCESS_VIOLATION;
             }
             return STATUS_SUCCESS;
+        }
+        case SYSCALL64_M68_REG_QUERY: {
+            M68_REG_IO_REQ req;
+            if (a0 == 0ULL || !Arch64CopyFromUser(a0, &req, sizeof(req))) {
+                return STATUS_ACCESS_VIOLATION;
+            }
+            req.KeyPath[M68_REG_KEY_MAX - 1U] = '\0';
+            req.ValueName[M68_REG_VAL_MAX - 1U] = '\0';
+            ULONG rtype = 0U;
+            ULONG rlen  = (req.DataLength > 0U && req.DataLength <= M68_REG_DATA_MAX)
+                              ? req.DataLength : M68_REG_DATA_MAX;
+            NTSTATUS st = CmQueryValue(req.KeyPath, req.ValueName, &rtype, req.Data, &rlen);
+            if (!NT_SUCCESS(st)) return st;
+            req.Type = (uint32_t)rtype;
+            req.DataLength = (uint32_t)rlen;
+            return Arch64CopyToUser(a0, &req, sizeof(req)) ? STATUS_SUCCESS : STATUS_ACCESS_VIOLATION;
+        }
+        case SYSCALL64_M68_REG_SET: {
+            M68_REG_IO_REQ req;
+            if (a0 == 0ULL || !Arch64CopyFromUser(a0, &req, sizeof(req))) {
+                return STATUS_ACCESS_VIOLATION;
+            }
+            req.KeyPath[M68_REG_KEY_MAX - 1U] = '\0';
+            req.ValueName[M68_REG_VAL_MAX - 1U] = '\0';
+            if (req.DataLength > M68_REG_DATA_MAX) return STATUS_INVALID_PARAMETER;
+            return CmSetValue(req.KeyPath, req.ValueName, (ULONG)req.Type, req.Data, (ULONG)req.DataLength);
+        }
+        case SYSCALL64_M68_REG_FLUSH:
+            return CmFlushHiveToDisk();
+        case SYSCALL64_M68_SET_DISPLAY_MODE: {
+            ULONG w = (ULONG)a0;
+            ULONG h = (ULONG)a1;
+            if (!((w == 800U && h == 600U) || (w == 1024U && h == 768U) || (w == 1280U && h == 720U))) {
+                return STATUS_INVALID_PARAMETER;
+            }
+            return VideoSetMode(w, h);
         }
         default:
             return STATUS_INVALID_SYSTEM_SERVICE;

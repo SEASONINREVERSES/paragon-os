@@ -9,7 +9,7 @@ Checks:
      8.00 MiB floor). Passing --require-elf (or an explicit missing --elf path)
      fails hard instead of returning SKIP_NO_ELF with exit status 0.
   3. Kernel & branding guards: 0 KeUserModeCallback() calls across base/, drivers/,
-     windows/, lib/, and net/; official Ape X installer logo FNV-1a (0x9C3D7EE6U).
+     windows/, lib/, and net/; official Paragon OS P-monogram installer logo FNV-1a (0x11AC1666U).
   4. Third-party provenance & shelved exFAT guard: pinned ReactOS revision in
      third_party/UPSTREAM_MANIFEST.json, ReactOS/Wine/Qt/GRUB mentions in
      THIRD_PARTY_LICENSES.md, COPYING.GPL-3.0 present, and shelved exFAT source
@@ -35,7 +35,7 @@ from pathlib import Path
 
 PHYS_LIMIT = 0x01000000  # g_NextFreePhys in base/ntos/mm/amd64/vmm64.c (16.00 MiB)
 REACTOS_PIN = "9425bc517909906e8299c99653e2558c618a48bd"
-LOGO_HASH_HEX = "0x9C3D7EE6U"
+LOGO_HASH_HEX = "0x11AC1666U"
 SHA256_LINE_RE = re.compile(r"^([0-9a-fA-F]{64}) [ *](.+)$")
 ASSET_VER_RE = re.compile(
     r"^apex-os-v([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9A-Za-z.]+)*?)"
@@ -100,7 +100,7 @@ def check_no_ke_user_callback(source_texts: dict[str, str]) -> list[str]:
 
 def check_logo_header(logo_h_text: str) -> list[str]:
     if LOGO_HASH_HEX not in logo_h_text:
-        return [f"Official Ape X logo hash {LOGO_HASH_HEX} missing in apex_installer_logo.h"]
+        return [f"Official Paragon OS P-monogram logo hash {LOGO_HASH_HEX} missing in apex_installer_logo.h"]
     return []
 
 
@@ -492,7 +492,7 @@ def main() -> int:
     print(
         f"[M43_AUDIT] PASS (version={info.get('version')}, expected={info.get('expected_version')}, "
         f"elf_phys_end={info.get('elf_phys_end')}, c_scanned={info.get('c_files_scanned')}, "
-        f"exfat={info.get('exfat', 'UNKNOWN')}, logo=0x9C3D7EE6, ke_cb=0{extra_s})"
+        f"exfat={info.get('exfat', 'UNKNOWN')}, logo=0x11AC1666, ke_cb=0{extra_s})"
     )
     return 0
 

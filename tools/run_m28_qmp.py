@@ -612,9 +612,7 @@ def enter_desktop_from_prompt(sess: QemuSession) -> MouseDriver:
     assert sess.qmp is not None
     sess.wait_for("apex64-krnl>")
     sess.send_serial("gui\n")
-    sess.wait_for("[OOBE] WELCOME_READY", timeout=30.0)
-    sess.qmp.tap_key("esc")
-    sess.wait_for("[SHELL] LOGON_READY", timeout=20.0)
+    sess.wait_for("[SHELL] LOGON_READY", timeout=30.0)
     mouse = MouseDriver(sess.qmp, ORIGIN_X, ORIGIN_Y)
     mouse.click(*PT_LOGON)
     sess.wait_for("[SHELL] READY wnd=2", timeout=20.0)

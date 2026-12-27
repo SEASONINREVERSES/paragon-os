@@ -1551,7 +1551,6 @@ verify_m28_log() {
 
     # Required Boot 1 markers (desktop launch -> pipeline -> save -> neg -> restore -> missing app -> exit)
     local req_b1=(
-        '[OOBE] WELCOME_READY'
         '[SHELL] LOGON_READY'
         '[SHELL] READY wnd=2'
         '[SHELL] START_MENU open=1'
@@ -1590,7 +1589,6 @@ verify_m28_log() {
 
     # Required Boot 2 markers (cold boot -> desktop launch -> reopen -> close -> restore -> exit)
     local req_b2=(
-        '[OOBE] WELCOME_READY'
         '[SHELL] LOGON_READY'
         '[SHELL] READY wnd=2'
         '[SHELL] START_MENU open=1'

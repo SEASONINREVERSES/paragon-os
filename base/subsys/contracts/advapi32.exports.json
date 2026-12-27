@@ -6,7 +6,7 @@
   "require_fixed_flags": false,
   "ordinal_policy": "append_only_never_renumber_never_recycle",
   "ordinal_base": 1,
-  "high_water_mark": 13,
+  "high_water_mark": 18,
   "forbidden_imports": [],
   "retired_ordinals": [],
   "exports": [
@@ -75,6 +75,36 @@
       "name": "RegNotifyChangeKeyValue",
       "kind": "CODE",
       "locked_in": "m67"
+    },
+    {
+      "ordinal": 14,
+      "name": "RegCreateKeyExA",
+      "kind": "CODE",
+      "locked_in": "m68.3"
+    },
+    {
+      "ordinal": 15,
+      "name": "RegCreateKeyExW",
+      "kind": "CODE",
+      "locked_in": "m68.3"
+    },
+    {
+      "ordinal": 16,
+      "name": "RegSetValueExA",
+      "kind": "CODE",
+      "locked_in": "m68.3"
+    },
+    {
+      "ordinal": 17,
+      "name": "RegSetValueExW",
+      "kind": "CODE",
+      "locked_in": "m68.3"
+    },
+    {
+      "ordinal": 18,
+      "name": "RegFlushKey",
+      "kind": "CODE",
+      "locked_in": "m68.3"
     }
   ]
 }

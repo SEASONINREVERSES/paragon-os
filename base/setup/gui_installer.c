@@ -19,7 +19,7 @@
 #include "apex_installer_logo.h"
 #include "apex_font.h"
 
-/* Official Ape X brand palette + dark high-contrast installer chrome */
+/* Paragon OS brand palette + dark high-contrast installer chrome */
 #define GUI_COL_BG           0x00121814U
 #define GUI_COL_SIDEBAR      0x000A100CU
 #define GUI_COL_PANEL        0x001A221DU
@@ -488,7 +488,7 @@ static NTSTATUS gui_execute_install(APEX_GUI_INSTALLER *ctx) {
     ctx->LastStatus        = STATUS_SUCCESS;
     gui_set_default_focus(ctx);
     gui_str_copy(ctx->StatusText, sizeof(ctx->StatusText),
-                 "Apex OS payload installed and verified.");
+                 "Paragon OS v0.5.3.1 installed and verified.");
     (void)GuiInstallerRender(ctx);
     return STATUS_SUCCESS;
 }
@@ -507,7 +507,7 @@ NTSTATUS GuiInstallerCreate(APEX_GUI_INSTALLER *ctx, APEX_BLOCK_DEV *target_disk
     gui_str_copy(ctx->DiskLabel, sizeof(ctx->DiskLabel),
                  "Target Disk (512B)");
     gui_str_copy(ctx->StatusText, sizeof(ctx->StatusText),
-                 "Welcome to Ape X Graphical Installer");
+                 "Welcome to Paragon OS v0.5.3.1 Setup");
 
     NTSTATUS st = InstallProbeDisk(target_disk, &ctx->DiskInfo);
     if (!NT_SUCCESS(st)) {
@@ -518,7 +518,7 @@ NTSTATUS GuiInstallerCreate(APEX_GUI_INSTALLER *ctx, APEX_BLOCK_DEV *target_disk
     ctx->Surface = GdiSurfCreate(APEX_GUI_INST_WIDTH, APEX_GUI_INST_HEIGHT);
     if (!ctx->Surface) return STATUS_INSUFFICIENT_RESOURCES;
 
-    ctx->Hwnd = UserWmCreateWindow(0U, "Ape X Graphical Installer",
+    ctx->Hwnd = UserWmCreateWindow(0U, "Paragon OS v0.5.3.1 Setup",
                                    APEX_WS_VISIBLE,
                                    40, 40,
                                    (LONG)APEX_GUI_INST_WIDTH,
@@ -643,7 +643,7 @@ NTSTATUS GuiInstallerRender(APEX_GUI_INSTALLER *ctx) {
     gui_fill_box(s, 0, 0, 152, (int32_t)APEX_GUI_INST_HEIGHT, GUI_COL_SIDEBAR);
     gui_fill_box(s, 152, 0, 2, (int32_t)APEX_GUI_INST_HEIGHT, GUI_COL_BRAND_GREEN);
 
-    /* Official Ape X 128x128 logo rendered directly into the GDI framebuffer (untouched bounds) */
+    /* Paragon OS 128x128 glossy P-monogram logo rendered directly into the GDI framebuffer (untouched bounds) */
     (void)ApexInstallerLogoRender(GUI_LOGO_X, GUI_LOGO_Y, 1U, gui_logo_plot_cb, s);
     gui_draw_frame(s, GUI_LOGO_X - 2, GUI_LOGO_Y - 2,
                    (int32_t)APEX_INSTALLER_LOGO_WIDTH + 4,
@@ -671,7 +671,7 @@ NTSTATUS GuiInstallerRender(APEX_GUI_INSTALLER *ctx) {
     gui_draw_frame(s, GUI_CARD_X, GUI_CARD_Y, GUI_CARD_W, GUI_CARD_H, GUI_COL_BORDER);
 
     /* Page header banner & title */
-    const char *title = "Ape X Installer";
+    const char *title = "Paragon OS Setup";
     uint32_t hdr_col = GUI_COL_BRAND_GREEN;
     if (ctx->Cancelled) {
         title = gui_target_modified(ctx) ? "Installer Exited" : "Install Cancelled";
@@ -681,7 +681,7 @@ NTSTATUS GuiInstallerRender(APEX_GUI_INSTALLER *ctx) {
     } else if (ctx->Page == APEX_GUI_PAGE_CONFIRM_WIPE) {
         title = "Confirm Disk Wipe";
     } else if (ctx->Page == APEX_GUI_PAGE_INSTALLING) {
-        title = "Installing Ape X";
+        title = "Installing Paragon OS";
     } else if (ctx->Page == APEX_GUI_PAGE_COMPLETE) {
         title = "Install Complete";
     } else if (ctx->Page == APEX_GUI_PAGE_ERROR) {
@@ -715,7 +715,7 @@ NTSTATUS GuiInstallerRender(APEX_GUI_INSTALLER *ctx) {
     } else if (ctx->Page == APEX_GUI_PAGE_WELCOME) {
         int32_t y = 40;
         y = gui_draw_wrapped(ctx, GUI_BODY_X0, y, GUI_BODY_W, GUI_BODY_Y1, 16,
-                             "Install Ape X payload to a dedicated target disk.",
+                             "Install Paragon OS v0.5.3.1 to a dedicated target disk.",
                              ApexFontUiRegular, GUI_COL_TEXT_BODY);
         y += 4;
         line_buf[0] = '\0';
@@ -1148,11 +1148,11 @@ void GuiInstallerVerifyLogoPixels(const APEX_GUI_INSTALLER *ctx, APEX_GUI_LOGO_P
             uint32_t px = (uint32_t)GUI_LOGO_X + dx;
             if (px >= s->Width) break;
             uint32_t rgb = s->Pixels[py * s->StridePixels + px] & 0x00FFFFFFU;
-            if (rgb == GUI_COL_BRAND_GREEN) {
+            if (rgb == GUI_COL_BRAND_GREEN || rgb == 0x001D4ED8U || rgb == 0x0038BDF8U) {
                 out_px->GreenPixels++;
-            } else if (rgb == GUI_COL_BLACK) {
+            } else if (rgb == GUI_COL_BLACK || rgb == 0x000F172AU) {
                 out_px->BlackPixels++;
-            } else if (rgb == GUI_COL_WHITE) {
+            } else if (rgb == GUI_COL_WHITE || rgb == 0x00F8FAFCU) {
                 out_px->WhitePixels++;
             }
         }
@@ -1163,3 +1163,628 @@ void GuiInstallerSetPartitionScheme(APEX_GUI_INSTALLER *ctx, BOOLEAN use_gpt) {
     if (!ctx) return;
     ctx->UseGpt = use_gpt ? TRUE : FALSE;
 }
+
+
+/* ============================================================================
+ * Paragon OS Milestone 68.3: Interactive 6-Page Multi-Bus Graphical Installer
+ *
+ * Drives M68InstallEnumerateDisks() and M68InstallRun() across ATA, AHCI,
+ * NVMe, and VirtIO-SCSI on BGA, UEFI GOP, and virtio-gpu 2D framebuffers
+ * (800x600, 1024x768, 1280x720) with full keyboard & mouse navigation.
+ * ============================================================================ */
+#if defined(__x86_64__) && !defined(APEX_HOST_BUILD)
+#include "apex_hal.h"
+#include "apex_ke.h"
+#include "apex_io.h"
+#include "apex_win32k.h"
+#include "apex_theme.h"
+#include "apex_iso9660.h"
+#include "apex_install_m68.h"
+#include "apex_tjf.h"
+#include "apex_usb.h"
+
+typedef enum _M68_WIZ_PAGE {
+    M68_WIZ_WELCOME = 0,
+    M68_WIZ_DISK_SELECT = 1,
+    M68_WIZ_PARTITION = 2,
+    M68_WIZ_CONFIRM = 3,
+    M68_WIZ_INSTALLING = 4,
+    M68_WIZ_RESULT = 5
+} M68_WIZ_PAGE;
+
+typedef struct _M68_WIZ_STATE {
+    BOOLEAN                    IsUefi;
+    M68_WIZ_PAGE               Page;
+    M68_INSTALL_DISK_CANDIDATE Disks[APEX_BLK_MAX_DISKS];
+    uint32_t                   DiskCount;
+    int32_t                    SelectedDisk;
+    BOOLEAN                    ConfirmChecked;
+    BOOLEAN                    InstallLocked;
+    uint32_t                   FocusIdx;
+    M68_INSTALL_STAGE          CurStage;
+    uint32_t                   FilesDone;
+    uint32_t                   FilesTotal;
+    uint64_t                   BytesDone;
+    uint64_t                   BytesTotal;
+    char                       CurItem[64];
+    M68_INSTALL_RESULT         Result;
+    LONG                       Wx, Wy, Ww, Wh;
+} M68_WIZ_STATE;
+
+static NTSTATUS m68_wiz_iso_read_cb(void *ctx, uint64_t offset, void *buf, uint32_t len, uint32_t *out_read) {
+    const char *path = (const char *)ctx;
+    return Iso9660ReadFileRange(path, offset, buf, len, out_read);
+}
+
+static void m68_wiz_logo_plot(void *ctx, int32_t x, int32_t y, uint32_t w, uint32_t h, uint32_t rgb) {
+    (void)ctx;
+    EngFillRect((LONG)x, (LONG)y, (LONG)w, (LONG)h, 0xFF000000U | rgb);
+}
+
+static void m68_wiz_u32_to_str(uint64_t v, char *out, SIZE_T cap) {
+    char tmp[24];
+    SIZE_T n = 0U;
+    if (cap == 0U) return;
+    if (v == 0ULL) {
+        out[0] = '0';
+        if (cap > 1U) out[1] = '\0';
+        return;
+    }
+    while (v > 0ULL && n < sizeof(tmp)) {
+        tmp[n++] = (char)('0' + (v % 10ULL));
+        v /= 10ULL;
+    }
+    SIZE_T p = 0U;
+    while (n > 0U && p + 1U < cap) out[p++] = tmp[--n];
+    out[p] = '\0';
+}
+
+static void m68_wiz_append(char *dst, SIZE_T cap, const char *src) {
+    if (!dst || !src || cap == 0U) return;
+    SIZE_T i = 0U;
+    while (i < cap && dst[i] != '\0') i++;
+    SIZE_T j = 0U;
+    while (i + 1U < cap && src[j] != '\0') dst[i++] = src[j++];
+    if (i < cap) dst[i] = '\0';
+}
+
+static const char *m68_wiz_stage_name(M68_INSTALL_STAGE st) {
+    switch (st) {
+        case M68_STAGE_VALIDATE:      return "Validating Package";
+        case M68_STAGE_PARTITION:     return "Partitioning Target Disk";
+        case M68_STAGE_FORMAT:        return "Formatting FAT32 Volumes";
+        case M68_STAGE_BOOTLOADER:    return "Installing Bootloader";
+        case M68_STAGE_COPY_FILES:    return "Copying System Files";
+        case M68_STAGE_VERIFY_SHA256: return "Verifying SHA-256 Integrity";
+        case M68_STAGE_SEED_REGISTRY: return "Configuring First Boot";
+        case M68_STAGE_COMPLETE:      return "Installation Complete";
+        default:                      return "Preparing...";
+    }
+}
+
+static void m68_wiz_draw_btn(LONG x, LONG y, LONG w, LONG h, const char *lbl,
+                             BOOLEAN primary, BOOLEAN focused, BOOLEAN enabled) {
+    uint32_t bg = !enabled ? 0xFF334155U : (primary ? 0xFF2563EBU : 0xFF1E293BU);
+    uint32_t bd = focused ? 0xFF38BDF8U : (primary ? 0xFF60A5FAU : 0xFF475569U);
+    uint32_t fg = enabled ? 0xFFF8FAFCU : 0xFF94A3B8U;
+    EngFillRect(x, y, w, h, bg);
+    EngDrawRect(x, y, w, h, bd);
+    if (focused) EngDrawRect(x - 1, y - 1, w + 2, h + 2, 0xFF38BDF8U);
+    EngDrawText(x + 14, y + (h - 8) / 2, lbl, fg, 0);
+}
+
+static void m68_wiz_render(M68_WIZ_STATE *st, LONG mx, LONG my) {
+    PVIDEO_MODE_INFO vm = VideoGetModeInfo();
+    LONG scr_w = (vm && vm->Width >= 640U) ? (LONG)vm->Width : 800;
+    LONG scr_h = (vm && vm->Height >= 480U) ? (LONG)vm->Height : 600;
+
+    st->Ww = 720;
+    st->Wh = 500;
+    st->Wx = (scr_w - st->Ww) / 2;
+    st->Wy = (scr_h - st->Wh) / 2;
+    if (st->Wx < 8) st->Wx = 8;
+    if (st->Wy < 8) st->Wy = 8;
+
+    LONG wx = st->Wx, wy = st->Wy, ww = st->Ww, wh = st->Wh;
+    LONG sb_w = 200;
+    LONG bx = wx + sb_w + 24;
+    LONG by = wy + 28;
+    LONG bw = ww - sb_w - 44;
+
+    EngFillGradientV(0, 0, scr_w, scr_h, 0xFF0B1120U, 0xFF172554U);
+    EngFillRect(wx + 6, wy + 6, ww, wh, 0xFF020617U);
+    EngFillRect(wx, wy, ww, wh, 0xFF0F172AU);
+    EngDrawRect(wx, wy, ww, wh, 0xFF334155U);
+
+    EngFillGradientV(wx + 1, wy + 1, sb_w, wh - 2, 0xFF0A1224U, 0xFF1E3A8AU);
+    EngFillRect(wx + 1, wy + 1, ww - 2, 4, 0xFF38BDF8U);
+    (void)ApexInstallerLogoRender((int32_t)(wx + (sb_w - (LONG)APEX_INSTALLER_LOGO_WIDTH) / 2),
+                                  (int32_t)(wy + 20), 1U, m68_wiz_logo_plot, NULL);
+    EngDrawText(wx + 24, wy + 162, "PARAGON OS", 0xFFF8FAFCU, 0);
+    EngDrawText(wx + 24, wy + 178, "v0.5.3.1 Setup", 0xFF38BDF8U, 0);
+
+    static const char *kSteps[6] = {
+        "1. Welcome",
+        "2. Target Disk",
+        "3. Boot Mode",
+        "4. Confirm",
+        "5. Installing",
+        "6. Complete"
+    };
+    for (int i = 0; i < 6; ++i) {
+        LONG sy = wy + 218 + i * 32;
+        BOOLEAN cur = ((int)st->Page == i);
+        BOOLEAN done = ((int)st->Page > i);
+        if (cur) EngFillRect(wx + 10, sy - 6, sb_w - 20, 24, 0xFF2563EBU);
+        EngDrawText(wx + 20, sy + 2, kSteps[i],
+                    cur ? 0xFFF8FAFCU : (done ? 0xFF38BDF8U : 0xFF94A3B8U), 0);
+    }
+
+    LONG btn_y = wy + wh - 52;
+    if (st->Page == M68_WIZ_WELCOME) {
+        EngDrawText(bx, by, "Paragon OS v0.5.3.1 Setup", 0xFFF8FAFCU, 0);
+        EngDrawText(bx, by + 26, "Clean-install Paragon OS onto a local disk.", 0xFFCBD5E1U, 0);
+        EngFillRect(bx, by + 62, bw, 110, 0xFF1E293BU);
+        EngDrawRect(bx, by + 62, bw, 110, 0xFF334155U);
+        EngDrawText(bx + 14, by + 80, st->IsUefi ? "Firmware: UEFI x86_64 (GPT + FAT32 ESP)"
+                                                 : "Firmware: Legacy BIOS (MBR + GRUB)",
+                    0xFF38BDF8U, 0);
+        char res_line[64];
+        res_line[0] = '\0';
+        m68_wiz_append(res_line, sizeof(res_line), "Display: ");
+        char nb[16];
+        m68_wiz_u32_to_str((uint64_t)scr_w, nb, sizeof(nb));
+        m68_wiz_append(res_line, sizeof(res_line), nb);
+        m68_wiz_append(res_line, sizeof(res_line), "x");
+        m68_wiz_u32_to_str((uint64_t)scr_h, nb, sizeof(nb));
+        m68_wiz_append(res_line, sizeof(res_line), nb);
+        EngDrawText(bx + 14, by + 106, res_line, 0xFFCBD5E1U, 0);
+        EngDrawText(bx + 14, by + 132, "Controls: Tab / Enter / Space / Esc or Mouse", 0xFF94A3B8U, 0);
+
+        m68_wiz_draw_btn(bx, btn_y, 170, 34, "Exit to Shell", FALSE, st->FocusIdx == 1U, TRUE);
+        m68_wiz_draw_btn(bx + bw - 190, btn_y, 190, 34, "Install Paragon OS", TRUE, st->FocusIdx == 0U, TRUE);
+    } else if (st->Page == M68_WIZ_DISK_SELECT) {
+        EngDrawText(bx, by, "Select Target Disk", 0xFFF8FAFCU, 0);
+        EngDrawText(bx, by + 24, "Installer media is protected and excluded.", 0xFF94A3B8U, 0);
+
+        uint32_t eligible_cnt = 0U;
+        for (uint32_t i = 0U; i < st->DiskCount && i < 6U; ++i) {
+            const M68_INSTALL_DISK_CANDIDATE *d = &st->Disks[i];
+            if (d->Eligible) eligible_cnt++;
+            LONG ry = by + 56 + (LONG)i * 52;
+            BOOLEAN sel = ((int32_t)i == st->SelectedDisk);
+            EngFillRect(bx, ry, bw, 44, sel ? 0xFF1D4ED8U : 0xFF1E293BU);
+            EngDrawRect(bx, ry, bw, 44, sel ? 0xFF38BDF8U : 0xFF334155U);
+            char line[96];
+            line[0] = '\0';
+            m68_wiz_append(line, sizeof(line), d->Name);
+            m68_wiz_append(line, sizeof(line), " [");
+            m68_wiz_append(line, sizeof(line), ApexBlkBusName(d->BusType));
+            m68_wiz_append(line, sizeof(line), "] ");
+            char mib_s[16];
+            m68_wiz_u32_to_str(d->TotalMiB, mib_s, sizeof(mib_s));
+            m68_wiz_append(line, sizeof(line), mib_s);
+            m68_wiz_append(line, sizeof(line), " MiB");
+            if (!d->Eligible) m68_wiz_append(line, sizeof(line), " (Ineligible)");
+            EngDrawText(bx + 12, ry + 8, line, d->Eligible ? 0xFFF8FAFCU : 0xFF94A3B8U, 0);
+            EngDrawText(bx + 12, ry + 26, d->Model[0] ? d->Model : "Generic Block Disk", 0xFFCBD5E1U, 0);
+        }
+        if (eligible_cnt == 0U) {
+            EngFillRect(bx, by + 64, bw, 60, 0xFF450A0AU);
+            EngDrawRect(bx, by + 64, bw, 60, 0xFFEF4444U);
+            EngDrawText(bx + 14, by + 88, "No eligible target disk (>= 128 MiB) detected.", 0xFFFCA5A5U, 0);
+        }
+        BOOLEAN can_next = (st->SelectedDisk >= 0 && (uint32_t)st->SelectedDisk < st->DiskCount &&
+                            st->Disks[st->SelectedDisk].Eligible);
+        m68_wiz_draw_btn(bx, btn_y, 110, 34, "Back", FALSE, st->FocusIdx == 1U, TRUE);
+        m68_wiz_draw_btn(bx + 124, btn_y, 110, 34, "Cancel", FALSE, st->FocusIdx == 2U, TRUE);
+        m68_wiz_draw_btn(bx + bw - 130, btn_y, 130, 34, "Next", TRUE, st->FocusIdx == 0U, can_next);
+    } else if (st->Page == M68_WIZ_PARTITION) {
+        EngDrawText(bx, by, "Partition & Boot Mode Review", 0xFFF8FAFCU, 0);
+        EngFillRect(bx, by + 44, bw, 170, 0xFF1E293BU);
+        EngDrawRect(bx, by + 44, bw, 170, 0xFF334155U);
+        if (st->IsUefi) {
+            EngDrawText(bx + 14, by + 64, "Boot Mode: UEFI x86_64 (OVMF / GOP)", 0xFF38BDF8U, 0);
+            EngDrawText(bx + 14, by + 92, "Partition Table: GPT (GUID Partition Table)", 0xFFF8FAFCU, 0);
+            EngDrawText(bx + 14, by + 118, "  Part 1: 64 MiB FAT32 EFI System Partition (ESP)", 0xFFCBD5E1U, 0);
+            EngDrawText(bx + 14, by + 144, "  Part 2: Remainder FAT32 LFN System Volume (C:\\)", 0xFFCBD5E1U, 0);
+        } else {
+            EngDrawText(bx + 14, by + 64, "Boot Mode: Legacy BIOS (MBR + GRUB 2.14)", 0xFF38BDF8U, 0);
+            EngDrawText(bx + 14, by + 92, "Partition Table: MBR (Active Partition 1)", 0xFFF8FAFCU, 0);
+            EngDrawText(bx + 14, by + 118, "  LBA 0..2047: GRUB boot.img + core.img", 0xFFCBD5E1U, 0);
+            EngDrawText(bx + 14, by + 144, "  Part 1: FAT32 LFN System Volume (C:\\)", 0xFFCBD5E1U, 0);
+        }
+        EngDrawText(bx + 14, by + 178, "Filesystem: FAT32 LFN (exFAT disabled)", 0xFF94A3B8U, 0);
+
+        m68_wiz_draw_btn(bx, btn_y, 110, 34, "Back", FALSE, st->FocusIdx == 1U, TRUE);
+        m68_wiz_draw_btn(bx + 124, btn_y, 110, 34, "Cancel", FALSE, st->FocusIdx == 2U, TRUE);
+        m68_wiz_draw_btn(bx + bw - 130, btn_y, 130, 34, "Next", TRUE, st->FocusIdx == 0U, TRUE);
+    } else if (st->Page == M68_WIZ_CONFIRM) {
+        EngDrawText(bx, by, "Confirm Erase & Install", 0xFFFCA5A5U, 0);
+        EngFillRect(bx, by + 40, bw, 132, 0xFF450A0AU);
+        EngDrawRect(bx, by + 40, bw, 132, 0xFFEF4444U);
+        EngDrawText(bx + 14, by + 58, "WARNING: ALL DATA ON TARGET DISK WILL BE ERASED!", 0xFFFECACAU, 0);
+        if (st->SelectedDisk >= 0 && (uint32_t)st->SelectedDisk < st->DiskCount) {
+            const M68_INSTALL_DISK_CANDIDATE *d = &st->Disks[st->SelectedDisk];
+            char tline[96];
+            tline[0] = '\0';
+            m68_wiz_append(tline, sizeof(tline), "Target: ");
+            m68_wiz_append(tline, sizeof(tline), d->Name);
+            m68_wiz_append(tline, sizeof(tline), " (");
+            m68_wiz_append(tline, sizeof(tline), ApexBlkBusName(d->BusType));
+            m68_wiz_append(tline, sizeof(tline), ") - ");
+            char mib_s[16];
+            m68_wiz_u32_to_str(d->TotalMiB, mib_s, sizeof(mib_s));
+            m68_wiz_append(tline, sizeof(tline), mib_s);
+            m68_wiz_append(tline, sizeof(tline), " MiB");
+            EngDrawText(bx + 14, by + 88, tline, 0xFFF8FAFCU, 0);
+            EngDrawText(bx + 14, by + 114, d->Model[0] ? d->Model : "Generic Block Disk", 0xFFCBD5E1U, 0);
+        }
+        EngDrawText(bx + 14, by + 142, "Cancel/Back writes 0 bytes to disk.", 0xFF94A3B8U, 0);
+
+        LONG cbx = bx, cby = by + 198;
+        EngFillRect(cbx, cby, 20, 20, st->ConfirmChecked ? 0xFF2563EBU : 0xFF1E293BU);
+        EngDrawRect(cbx, cby, 20, 20, st->FocusIdx == 0U ? 0xFF38BDF8U : 0xFF94A3B8U);
+        if (st->ConfirmChecked) EngDrawText(cbx + 6, cby + 6, "X", 0xFFF8FAFCU, 0);
+        EngDrawText(cbx + 30, cby + 6, "I understand all data on this disk will be erased", 0xFFF8FAFCU, 0);
+
+        m68_wiz_draw_btn(bx, btn_y, 110, 34, "Back", FALSE, st->FocusIdx == 2U, !st->InstallLocked);
+        m68_wiz_draw_btn(bx + 124, btn_y, 110, 34, "Cancel", FALSE, st->FocusIdx == 3U, !st->InstallLocked);
+        m68_wiz_draw_btn(bx + bw - 180, btn_y, 180, 34, "Erase & Install", TRUE,
+                         st->FocusIdx == 1U, st->ConfirmChecked && !st->InstallLocked);
+    } else if (st->Page == M68_WIZ_INSTALLING) {
+        EngDrawText(bx, by, "Installing Paragon OS v0.5.3.1", 0xFFF8FAFCU, 0);
+        EngDrawText(bx, by + 34, m68_wiz_stage_name(st->CurStage), 0xFF38BDF8U, 0);
+        EngDrawText(bx, by + 62, st->CurItem[0] ? st->CurItem : "Working...", 0xFFCBD5E1U, 0);
+
+        LONG pbx = bx, pby = by + 108, pbw = bw, pbh = 26;
+        EngFillRect(pbx, pby, pbw, pbh, 0xFF1E293BU);
+        EngDrawRect(pbx, pby, pbw, pbh, 0xFF475569U);
+        uint32_t pct = 0U;
+        if (st->BytesTotal > 0ULL) {
+            pct = (uint32_t)((st->BytesDone * 100ULL) / st->BytesTotal);
+            if (pct > 100U) pct = 100U;
+        }
+        LONG fill_w = (LONG)(((uint64_t)(pbw - 4) * pct) / 100ULL);
+        if (fill_w > 0) EngFillRect(pbx + 2, pby + 2, fill_w, pbh - 4, 0xFF2563EBU);
+
+        char pline[64];
+        pline[0] = '\0';
+        char nb[16];
+        m68_wiz_u32_to_str(pct, nb, sizeof(nb));
+        m68_wiz_append(pline, sizeof(pline), nb);
+        m68_wiz_append(pline, sizeof(pline), "%  (");
+        m68_wiz_u32_to_str(st->FilesDone, nb, sizeof(nb));
+        m68_wiz_append(pline, sizeof(pline), nb);
+        m68_wiz_append(pline, sizeof(pline), "/");
+        m68_wiz_u32_to_str(st->FilesTotal, nb, sizeof(nb));
+        m68_wiz_append(pline, sizeof(pline), nb);
+        m68_wiz_append(pline, sizeof(pline), " files)");
+        EngDrawText(bx, pby + 38, pline, 0xFF94A3B8U, 0);
+    } else {
+        BOOLEAN ok = (st->Result.Outcome == M68_INSTALL_SUCCESS);
+        EngDrawText(bx, by, ok ? "Installation Complete" : "Installation Failed",
+                    ok ? 0xFF4ADE80U : 0xFFFCA5A5U, 0);
+        EngFillRect(bx, by + 44, bw, 148, ok ? 0xFF052E16U : 0xFF450A0AU);
+        EngDrawRect(bx, by + 44, bw, 148, ok ? 0xFF22C55EU : 0xFFEF4444U);
+        if (ok) {
+            EngDrawText(bx + 14, by + 64, "Paragon OS v0.5.3.1 has been installed and verified.", 0xFFF8FAFCU, 0);
+            EngDrawText(bx + 14, by + 94, "Remove installation media before rebooting.", 0xFFCBD5E1U, 0);
+            EngDrawText(bx + 14, by + 124, "First boot will launch Paragon OS OOBE Setup.", 0xFF38BDF8U, 0);
+            m68_wiz_draw_btn(bx, btn_y, 150, 34, "Shutdown", FALSE, st->FocusIdx == 1U, TRUE);
+            m68_wiz_draw_btn(bx + bw - 160, btn_y, 160, 34, "Reboot Now", TRUE, st->FocusIdx == 0U, TRUE);
+        } else {
+            EngDrawText(bx + 14, by + 64, m68_wiz_stage_name(st->Result.FailedStage), 0xFFFECACAU, 0);
+            EngDrawText(bx + 14, by + 94,
+                        st->Result.TargetModified ? "Disk state: Target disk was modified."
+                                                  : "Disk state: Target disk was NOT modified (0 bytes).",
+                        0xFFF8FAFCU, 0);
+            m68_wiz_draw_btn(bx, btn_y, 150, 34, "Exit to Shell", FALSE, st->FocusIdx == 0U, TRUE);
+            m68_wiz_draw_btn(bx + bw - 150, btn_y, 150, 34, "Shutdown", FALSE, st->FocusIdx == 1U, TRUE);
+        }
+    }
+
+    EngFillRect(mx, my, 9, 9, 0xFF38BDF8U); EngFillRect(mx + 1, my + 1, 7, 7, 0xFFF8FAFCU);
+    VideoPresentFull();
+}
+
+static void m68_wiz_progress_cb(void *ctx, const M68_INSTALL_PROGRESS *prog) {
+    M68_WIZ_STATE *st = (M68_WIZ_STATE *)ctx;
+    if (!st || !prog) return;
+    st->CurStage   = prog->Stage;
+    st->FilesDone  = prog->FilesDone;
+    st->FilesTotal = prog->FilesTotal;
+    st->BytesDone  = prog->BytesDone;
+    st->BytesTotal = prog->BytesTotal;
+    st->CurItem[0] = '\0';
+    if (prog->Detail) m68_wiz_append(st->CurItem, sizeof(st->CurItem), prog->Detail);
+    PINPUT_STATE in = Ps2GetInputState();
+    m68_wiz_render(st, in ? in->MouseX : 400, in ? in->MouseY : 300);
+}
+
+static void m68_wiz_emit_page(M68_WIZ_PAGE page) {
+    switch (page) {
+        case M68_WIZ_WELCOME:     HalDisplayString("[M68_GUI_INST] PAGE=1_WELCOME\n"); break;
+        case M68_WIZ_DISK_SELECT: HalDisplayString("[M68_GUI_INST] PAGE=2_DISK_SELECT\n"); break;
+        case M68_WIZ_PARTITION:   HalDisplayString("[M68_GUI_INST] PAGE=3_PARTITION\n"); break;
+        case M68_WIZ_CONFIRM:     HalDisplayString("[M68_GUI_INST] PAGE=4_CONFIRM\n"); break;
+        case M68_WIZ_INSTALLING:  HalDisplayString("[M68_GUI_INST] PAGE=5_INSTALLING\n"); break;
+        case M68_WIZ_RESULT:      HalDisplayString("[M68_GUI_INST] PAGE=6_RESULT\n"); break;
+        default: break;
+    }
+}
+
+BOOLEAN M68GuiInstallerRun(BOOLEAN is_uefi) {
+    PVIDEO_MODE_INFO vm = VideoGetModeInfo();
+    if (!vm || vm->Width == 0U || vm->Height == 0U) {
+        HalDisplayString("[M68_GUI_INST] No graphical framebuffer available.\n");
+        return FALSE;
+    }
+
+    M68_WIZ_STATE st;
+    for (SIZE_T i = 0U; i < sizeof(st); ++i) ((uint8_t *)&st)[i] = 0U;
+    st.IsUefi = is_uefi;
+    st.Page = M68_WIZ_WELCOME;
+    st.SelectedDisk = -1;
+    st.DiskCount = M68InstallEnumerateDisks(M68_INST_MIN_BASE_MIB * 1024ULL * 1024ULL,
+                                            is_uefi,
+                                            st.Disks, APEX_BLK_MAX_DISKS);
+    for (uint32_t i = 0U; i < st.DiskCount; ++i) {
+        if (st.Disks[i].Eligible) {
+            st.SelectedDisk = (int32_t)i;
+            break;
+        }
+    }
+
+    BOOLEAN dirty = TRUE;
+    m68_wiz_emit_page(st.Page);
+
+    for (;;) {
+        UsbPollHid();
+        PINPUT_STATE in = Ps2GetInputState();
+        LONG cur_mx = in ? in->MouseX : 400;
+        LONG cur_my = in ? in->MouseY : 300;
+        if (dirty) {
+            m68_wiz_render(&st, cur_mx, cur_my);
+            dirty = FALSE;
+        }
+
+        if (st.Page == M68_WIZ_INSTALLING) {
+            st.InstallLocked = TRUE;
+            uint8_t *man_buf = NULL;
+            SIZE_T man_sz = 0U;
+            if (Iso9660IsMounted() &&
+                NT_SUCCESS(Iso9660ReadWholeFile("\\INSTALL\\INSTALL.MAN", &man_buf, &man_sz)) &&
+                man_buf != NULL) {
+                M68_INSTALL_OPTIONS opts;
+                for (SIZE_T i = 0U; i < sizeof(opts); ++i) ((uint8_t *)&opts)[i] = 0U;
+                opts.TargetDiskId   = (st.SelectedDisk >= 0) ? st.Disks[st.SelectedDisk].DiskId : 0U;
+                opts.Mode           = st.IsUefi ? M68_INSTALL_MODE_UEFI_GPT : M68_INSTALL_MODE_BIOS_MBR;
+                opts.FirmwareIsUefi = st.IsUefi;
+                opts.ConfirmWipe    = st.ConfirmChecked;
+                opts.UnattendedOobe = FALSE;
+                opts.InstallVersion = "0.5.3.1";
+                opts.Hostname       = "PARAGON-PC";
+                opts.ManifestBuf    = (const char *)man_buf;
+                opts.ManifestSize   = man_sz;
+                opts.PkgReadFn      = m68_wiz_iso_read_cb;
+                opts.PkgReadCtx     = (void *)"\\INSTALL\\PARAGON.PKG";
+                opts.ProgressFn     = m68_wiz_progress_cb;
+                opts.ProgressCtx    = &st;
+                (void)M68InstallRun(&opts, &st.Result);
+                ExFreePoolWithTag(man_buf, 0x33544146U);
+            } else {
+                st.Result.Outcome = M68_INSTALL_FAILED_PRE_WRITE;
+                st.Result.FailedStage = M68_STAGE_VALIDATE;
+                st.Result.TargetModified = FALSE;
+            }
+            st.Page = M68_WIZ_RESULT;
+            st.FocusIdx = 0U;
+            if (st.Result.Outcome == M68_INSTALL_SUCCESS) {
+                HalDisplayString("[M68_GUI_INST] INSTALL_COMPLETE outcome=SUCCESS\n");
+            } else {
+                HalDisplayString("[M68_GUI_INST] INSTALL_FAILED\n");
+            }
+            m68_wiz_emit_page(st.Page);
+            dirty = TRUE;
+            continue;
+        }
+
+        ULONG kind = 0U;
+        while ((kind = Ps2PeekNextInputKind()) != 0U) {
+            BOOLEAN activate = FALSE;
+            BOOLEAN go_back = FALSE;
+            BOOLEAN do_cancel = FALSE;
+            if (kind == 2U) {
+                ULONG vk = 0U, sc = 0U;
+                char ch = 0;
+                if (!Ps2PopKeyEvent(&vk, &sc, &ch)) break;
+                (void)sc;
+                if (ch == 27 || vk == 0x1BU) {
+                    do_cancel = TRUE;
+                } else if (ch == '\t' || vk == 0x09U) {
+                    uint32_t max_f = (st.Page == M68_WIZ_WELCOME || st.Page == M68_WIZ_RESULT) ? 2U
+                                     : (st.Page == M68_WIZ_CONFIRM ? 4U : 3U);
+                    st.FocusIdx = (st.FocusIdx + 1U) % max_f;
+                    dirty = TRUE;
+                } else if (ch == ' ' || vk == 0x20U) {
+                    if (st.Page == M68_WIZ_CONFIRM && st.FocusIdx == 0U) {
+                        st.ConfirmChecked = st.ConfirmChecked ? FALSE : TRUE;
+                        if (st.ConfirmChecked) st.FocusIdx = 1U;
+                        dirty = TRUE;
+                    } else {
+                        activate = TRUE;
+                    }
+                } else if (ch == '\r' || ch == '\n' || vk == 0x0DU) {
+                    if (st.Page == M68_WIZ_CONFIRM && st.FocusIdx == 0U && !st.ConfirmChecked) {
+                        st.ConfirmChecked = TRUE;
+                        st.FocusIdx = 1U;
+                        dirty = TRUE;
+                    } else {
+                        activate = TRUE;
+                    }
+                } else if ((ch == 's' || ch == 'S') && st.Page == M68_WIZ_RESULT) {
+                    HalDisplayString("[M68_GUI_INST] ACTION=SHUTDOWN\n");
+                    AcpiShutdownSystem();
+                } else if ((ch == 'r' || ch == 'R') && st.Page == M68_WIZ_RESULT &&
+                           st.Result.Outcome == M68_INSTALL_SUCCESS) {
+                    HalDisplayString("[M68_GUI_INST] ACTION=REBOOT\n");
+                    AcpiRebootSystem();
+                } else if (st.Page == M68_WIZ_DISK_SELECT && (vk == 0x26U || vk == 0x28U)) {
+                    if (st.DiskCount > 0U) {
+                        int32_t dir = (vk == 0x26U) ? -1 : 1;
+                        int32_t nxt = st.SelectedDisk + dir;
+                        if (nxt < 0) nxt = (int32_t)st.DiskCount - 1;
+                        if (nxt >= (int32_t)st.DiskCount) nxt = 0;
+                        st.SelectedDisk = nxt;
+                        dirty = TRUE;
+                    }
+                }
+            } else if (kind == 1U) {
+                LONG mx = 0, my = 0;
+                UCHAR btn = 0, chg = 0;
+                if (!Ps2PopMouseEvent(&mx, &my, &btn, &chg)) break;
+                dirty = TRUE;
+                if ((chg & 1U) && (btn & 1U)) {
+                    LONG bx = st.Wx + 224;
+                    LONG bw = st.Ww - 244;
+                    LONG btn_y = st.Wy + st.Wh - 52;
+                    if (st.Page == M68_WIZ_WELCOME) {
+                        if (my >= btn_y && my <= btn_y + 34) {
+                            if (mx >= bx && mx <= bx + 170) do_cancel = TRUE;
+                            else if (mx >= bx + bw - 190 && mx <= bx + bw) { st.FocusIdx = 0U; activate = TRUE; }
+                        }
+                    } else if (st.Page == M68_WIZ_DISK_SELECT) {
+                        for (uint32_t i = 0U; i < st.DiskCount && i < 6U; ++i) {
+                            LONG ry = st.Wy + 28 + 56 + (LONG)i * 52;
+                            if (mx >= bx && mx <= bx + bw && my >= ry && my <= ry + 44) {
+                                st.SelectedDisk = (int32_t)i;
+                            }
+                        }
+                        if (my >= btn_y && my <= btn_y + 34) {
+                            if (mx >= bx && mx <= bx + 110) go_back = TRUE;
+                            else if (mx >= bx + 124 && mx <= bx + 234) do_cancel = TRUE;
+                            else if (mx >= bx + bw - 130 && mx <= bx + bw) { st.FocusIdx = 0U; activate = TRUE; }
+                        }
+                    } else if (st.Page == M68_WIZ_PARTITION) {
+                        if (my >= btn_y && my <= btn_y + 34) {
+                            if (mx >= bx && mx <= bx + 110) go_back = TRUE;
+                            else if (mx >= bx + 124 && mx <= bx + 234) do_cancel = TRUE;
+                            else if (mx >= bx + bw - 130 && mx <= bx + bw) { st.FocusIdx = 0U; activate = TRUE; }
+                        }
+                    } else if (st.Page == M68_WIZ_CONFIRM) {
+                        LONG cby = st.Wy + 28 + 198;
+                        if (mx >= bx && mx <= bx + bw && my >= cby && my <= cby + 24) {
+                            st.ConfirmChecked = st.ConfirmChecked ? FALSE : TRUE;
+                            if (st.ConfirmChecked) st.FocusIdx = 1U;
+                        } else if (my >= btn_y && my <= btn_y + 34) {
+                            if (mx >= bx && mx <= bx + 110) go_back = TRUE;
+                            else if (mx >= bx + 124 && mx <= bx + 234) do_cancel = TRUE;
+                            else if (mx >= bx + bw - 180 && mx <= bx + bw && st.ConfirmChecked) {
+                                st.FocusIdx = 1U;
+                                activate = TRUE;
+                            }
+                        }
+                    } else if (st.Page == M68_WIZ_RESULT) {
+                        if (my >= btn_y && my <= btn_y + 34) {
+                            if (st.Result.Outcome == M68_INSTALL_SUCCESS) {
+                                if (mx >= bx && mx <= bx + 150) {
+                                    HalDisplayString("[M68_GUI_INST] ACTION=SHUTDOWN\n");
+                                    AcpiShutdownSystem();
+                                } else if (mx >= bx + bw - 160 && mx <= bx + bw) {
+                                    HalDisplayString("[M68_GUI_INST] ACTION=REBOOT\n");
+                                    AcpiRebootSystem();
+                                }
+                            } else {
+                                if (mx >= bx && mx <= bx + 150) return FALSE;
+                                if (mx >= bx + bw - 150 && mx <= bx + bw) AcpiShutdownSystem();
+                            }
+                        }
+                    }
+                }
+            } else {
+                break;
+            }
+
+            if (do_cancel && !st.InstallLocked) {
+                HalDisplayString("[M68_GUI_INST] CANCEL_ZERO_WRITE\n");
+                return FALSE;
+            }
+            if (go_back && !st.InstallLocked && st.Page > M68_WIZ_WELCOME) {
+                st.Page = (M68_WIZ_PAGE)((int)st.Page - 1);
+                st.FocusIdx = 0U;
+                m68_wiz_emit_page(st.Page);
+                dirty = TRUE;
+                continue;
+            }
+            if (activate) {
+                if (st.Page == M68_WIZ_WELCOME) {
+                    if (st.FocusIdx == 1U) {
+                        HalDisplayString("[M68_GUI_INST] CANCEL_ZERO_WRITE\n");
+                        return FALSE;
+                    }
+                    st.Page = M68_WIZ_DISK_SELECT;
+                    st.FocusIdx = 0U;
+                    m68_wiz_emit_page(st.Page);
+                    dirty = TRUE;
+                } else if (st.Page == M68_WIZ_DISK_SELECT) {
+                    if (st.FocusIdx == 1U) {
+                        st.Page = M68_WIZ_WELCOME;
+                        st.FocusIdx = 0U;
+                    } else if (st.FocusIdx == 2U) {
+                        HalDisplayString("[M68_GUI_INST] CANCEL_ZERO_WRITE\n");
+                        return FALSE;
+                    } else if (st.SelectedDisk >= 0 && (uint32_t)st.SelectedDisk < st.DiskCount &&
+                               st.Disks[st.SelectedDisk].Eligible) {
+                        st.Page = M68_WIZ_PARTITION;
+                        st.FocusIdx = 0U;
+                    }
+                    m68_wiz_emit_page(st.Page);
+                    dirty = TRUE;
+                } else if (st.Page == M68_WIZ_PARTITION) {
+                    if (st.FocusIdx == 1U) {
+                        st.Page = M68_WIZ_DISK_SELECT;
+                        st.FocusIdx = 0U;
+                    } else if (st.FocusIdx == 2U) {
+                        HalDisplayString("[M68_GUI_INST] CANCEL_ZERO_WRITE\n");
+                        return FALSE;
+                    } else {
+                        st.Page = M68_WIZ_CONFIRM;
+                        st.FocusIdx = 0U;
+                    }
+                    m68_wiz_emit_page(st.Page);
+                    dirty = TRUE;
+                } else if (st.Page == M68_WIZ_CONFIRM) {
+                    if (st.FocusIdx == 2U) {
+                        st.Page = M68_WIZ_PARTITION;
+                        st.FocusIdx = 0U;
+                        m68_wiz_emit_page(st.Page);
+                        dirty = TRUE;
+                    } else if (st.FocusIdx == 3U) {
+                        HalDisplayString("[M68_GUI_INST] CANCEL_ZERO_WRITE\n");
+                        return FALSE;
+                    } else if (st.FocusIdx == 1U && st.ConfirmChecked && !st.InstallLocked) {
+                        st.Page = M68_WIZ_INSTALLING;
+                        m68_wiz_emit_page(st.Page);
+                        dirty = TRUE;
+                    }
+                } else if (st.Page == M68_WIZ_RESULT) {
+                    if (st.Result.Outcome == M68_INSTALL_SUCCESS) {
+                        if (st.FocusIdx == 1U) {
+                            HalDisplayString("[M68_GUI_INST] ACTION=SHUTDOWN\n");
+                            AcpiShutdownSystem();
+                        } else {
+                            HalDisplayString("[M68_GUI_INST] ACTION=REBOOT\n");
+                            AcpiRebootSystem();
+                        }
+                    } else {
+                        if (st.FocusIdx == 1U) AcpiShutdownSystem();
+                        return FALSE;
+                    }
+                }
+            }
+        }
+        __asm__ __volatile__ ("sti; hlt");
+    }
+}
+#endif
