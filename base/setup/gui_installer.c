@@ -671,7 +671,7 @@ NTSTATUS GuiInstallerRender(APEX_GUI_INSTALLER *ctx) {
     gui_draw_frame(s, GUI_CARD_X, GUI_CARD_Y, GUI_CARD_W, GUI_CARD_H, GUI_COL_BORDER);
 
     /* Page header banner & title */
-    const char *title = "Paragon OS v0.5.3.1 Setup";
+    const char *title = "Paragon OS Setup";
     uint32_t hdr_col = GUI_COL_BRAND_GREEN;
     if (ctx->Cancelled) {
         title = gui_target_modified(ctx) ? "Installer Exited" : "Install Cancelled";
@@ -681,7 +681,7 @@ NTSTATUS GuiInstallerRender(APEX_GUI_INSTALLER *ctx) {
     } else if (ctx->Page == APEX_GUI_PAGE_CONFIRM_WIPE) {
         title = "Confirm Disk Wipe";
     } else if (ctx->Page == APEX_GUI_PAGE_INSTALLING) {
-        title = "Installing Paragon OS v0.5.3.1";
+        title = "Installing Paragon OS";
     } else if (ctx->Page == APEX_GUI_PAGE_COMPLETE) {
         title = "Install Complete";
     } else if (ctx->Page == APEX_GUI_PAGE_ERROR) {
