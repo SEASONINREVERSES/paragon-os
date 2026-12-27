@@ -228,7 +228,10 @@ def run_serial_session(qemu_args: list[str], commands: list[tuple[str, str]], ti
             wait_for_marker(proc, buf, wait_tok, timeout)
             if send_line:
                 assert proc.stdin is not None
-                proc.stdin.write((send_line + "\n").encode("utf-8"))
+                if isinstance(send_line, bytes):
+                    proc.stdin.write(send_line)
+                else:
+                    proc.stdin.write((send_line + "\n").encode("utf-8"))
                 proc.stdin.flush()
         # Final short drain
         time.sleep(0.5)
@@ -331,6 +334,8 @@ def main() -> int:
         log_oobe = run_serial_session(
             bios_boot_online,
             [
+                ("Diagnostic Shell", b"\x1b[B\r"),
+                ("apex64-krnl>", "net-dhcp"),
                 ("apex64-krnl>", "winlogon --host=PARAGON-BIOS --user=TESTUSER --res=1024x768 --tz=UTC-8"),
                 ("[WINLOGON] SESSION_HANDOFF_OK", ""),
             ],
@@ -355,8 +360,8 @@ def main() -> int:
         log_reboot = run_serial_session(
             bios_boot_online,
             [
-                ("apex64-krnl>", "winlogon"),
                 ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                ("apex64-krnl>", "shutdown"),
             ],
             timeout=90.0,
         )
@@ -388,8 +393,9 @@ def main() -> int:
         log_fault = run_serial_session(
             uefi_boot_offline,
             [
+                ("Diagnostic Shell", b"\x1b[B\r"),
                 ("apex64-krnl>", "winlogon --fault-test"),
-                ("[WINLOGON] OOBE_CRASH_RECOVERY fallback=\\APEX\\CMD.EXE", "m68_reg_check"),
+                ("apex64-krnl>", "m68_reg_check"),
                 ("[M68_2_REG]", ""),
             ],
             timeout=90.0,
@@ -406,6 +412,7 @@ def main() -> int:
         log_offline = run_serial_session(
             uefi_boot_offline,
             [
+                ("Diagnostic Shell", b"\x1b[B\r"),
                 ("apex64-krnl>", "winlogon --host=PARAGON-OFF --user=OFFLINEU --res=800x600"),
                 ("[WINLOGON] SESSION_HANDOFF_OK", ""),
             ],

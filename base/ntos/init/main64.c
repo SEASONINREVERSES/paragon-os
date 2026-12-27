@@ -2677,7 +2677,20 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
 
     if (g_BootMode64 == APEX_BOOT_RELEASE) {
         ShellSetReleaseMode(TRUE);
-        if (VideoGetModeInfo()->HardwareBacked) {
+        ULONG rtype = 0U, rlen = 4U, oobe_val = 0U;
+        BOOLEAN has_oobe = NT_SUCCESS(CmQueryValue("SYSTEM\\Setup", "OobeComplete", &rtype, &oobe_val, &rlen));
+        if (has_oobe) {
+            if (VideoGetModeInfo()->HardwareBacked) {
+                Win32kShowSplashScreen();
+            }
+            uint8_t *wbuf = NULL;
+            SIZE_T wsz = 0U;
+            if (NT_SUCCESS(Fat32ReadWholeFile("\\APEX\\WINLOGON.EXE", &wbuf, &wsz)) && wbuf && wsz > 0U) {
+                NTSTATUS wex = STATUS_UNSUCCESSFUL;
+                (void)Ps64RunNativePeImageEx(wbuf, wsz, "WINLOGON.EXE", "WINLOGON.EXE", &wex);
+                ExFreePoolWithTag(wbuf, FAT_POOL_TAG);
+            }
+        } else if (VideoGetModeInfo()->HardwareBacked) {
             Win32kShowSplashScreen();
             Win32kCompositeDesktop();
             ShellRunInteractiveDesktop();
