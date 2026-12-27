@@ -182,15 +182,25 @@ def main() -> int:
             assert req in bios_text, f"BIOS verbose log missing {req!r}"
 
         # Verify NTBTLOG.TXT and NTBTLOG.OLD exist on FAT32 disk image via mtools
+        import struct
+        hdr = work_disk.read_bytes()[:512]
+        fat_off = 0
+        if hdr[82:87] != b"FAT32" and hdr[510:512] == b"\x55\xaa":
+            p1_lba = struct.unpack_from("<I", hdr, 446 + 8)[0]
+            if p1_lba > 0:
+                fat_off = p1_lba * 512
+        img_spec = f"{work_disk}@@{fat_off}" if fat_off else str(work_disk)
+        m_env = os.environ.copy()
+        m_env["MTOOLS_SKIP_CHECK"] = "1"
         mdir = subprocess.run(
-            ["mdir", "-i", str(work_disk), "::/APEX"],
-            capture_output=True, text=True, check=True,
+            ["mdir", "-i", img_spec, "::/APEX"],
+            capture_output=True, text=True, check=True, env=m_env,
         ).stdout
         assert "NTBTLOG  TXT" in mdir or "NTBTLOG.TXT" in mdir, f"NTBTLOG.TXT missing in ::/APEX:\n{mdir}"
         assert "NTBTLOG  OLD" in mdir or "NTBTLOG.OLD" in mdir, f"NTBTLOG.OLD missing in ::/APEX:\n{mdir}"
         btlog = subprocess.run(
-            ["mtype", "-i", str(work_disk), "::/APEX/NTBTLOG.TXT"],
-            capture_output=True, text=True, check=True,
+            ["mtype", "-i", img_spec, "::/APEX/NTBTLOG.TXT"],
+            capture_output=True, text=True, check=True, env=m_env,
         ).stdout
         assert "Paragon OS Boot Log" in btlog and "[BOOT64]" in btlog, "NTBTLOG.TXT content incomplete"
         print(f"[M68_3B_BIOS] PASS (fbcon screenshot={ppm_bios.stat().st_size}B, NTBTLOG.TXT={len(btlog)}B, rotated to NTBTLOG.OLD)", flush=True)
