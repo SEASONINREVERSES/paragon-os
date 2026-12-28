@@ -126,6 +126,10 @@ public:
         QApplication::setPalette(pal);
         setPalette(pal);
         setAutoFillBackground(true);
+        for (QWidget *child : findChildren<QWidget *>()) {
+            child->setPalette(pal);
+            child->update();
+        }
 
         QPixmap pm = paragon::renderTintedSvgToPixmap(
             kSampleSymbolicSvgz, sizeof(kSampleSymbolicSvgz), sc, 64, 64);
@@ -147,23 +151,26 @@ public:
         update();
     }
 
-protected:
-    void keyPressEvent(QKeyEvent *ev) override {
-        if (ev->key() == Qt::Key_Space) {
-            applyScheme(!m_isDark);
-            std::printf("[M70_QT] SCHEME_TOGGLED=%s\n", m_isDark ? "BreezeDark" : "BreezeLight");
-            std::fflush(stdout);
-            ev->accept();
-            return;
+public:
+    bool eventFilter(QObject *watched, QEvent *ev) override {
+        if (ev->type() == QEvent::KeyPress) {
+            auto *kev = static_cast<QKeyEvent *>(ev);
+            if (kev->key() == Qt::Key_Space) {
+                applyScheme(!m_isDark);
+                std::printf("[M70_QT] SCHEME_TOGGLED=%s\n", m_isDark ? "BreezeDark" : "BreezeLight");
+                std::fflush(stdout);
+                kev->accept();
+                return true;
+            }
+            if (kev->key() == Qt::Key_Escape) {
+                std::printf("[M70_QT] CLEAN_CLOSE\n");
+                std::fflush(stdout);
+                close();
+                kev->accept();
+                return true;
+            }
         }
-        if (ev->key() == Qt::Key_Escape) {
-            std::printf("[M70_QT] CLEAN_CLOSE\n");
-            std::fflush(stdout);
-            close();
-            ev->accept();
-            return;
-        }
-        QWidget::keyPressEvent(ev);
+        return QWidget::eventFilter(watched, ev);
     }
 
 private:
@@ -200,6 +207,7 @@ int main(int argc, char **argv) {
     loadSchemeOrFallback(appDir + QStringLiteral("/BreezeDark.colors"), true, dark);
 
     M70StyleWindow win(light, dark);
+    app.installEventFilter(&win);
     win.show();
     QApplication::processEvents();
     std::printf("[M70_QT] WINDOW_SHOWN\n");
