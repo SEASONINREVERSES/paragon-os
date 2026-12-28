@@ -5,10 +5,10 @@ Paragon OS M70 — Windows Qt 5.15.2 (win64_mingw81) Styling Runtime & Breeze Bu
 Runs on windows-latest with official ICU-free Qt 5.15.2 win64_mingw81 + MinGW 8.1.0:
   1. Builds isolated styles/breeze.dll via build_breeze_style.py (Build 1 == Build 2 SHA-256)
      and generates m70-breeze-5.27.11-corresponding-source.tar.gz.
-  2. Compiles M70BREEZE.EXE linking Qt5Core/Gui/Widgets/Svg, colors_parser.c,
+  2. Compiles M70BRZ.EXE linking Qt5Core/Gui/Widgets/Svg, colors_parser.c,
      svg_tint.cpp, and pinned third_party/zlib inflate sources.
   3. Stages the complete ICU-free Qt 5.15.2 + Qt5Svg + Breeze runtime closure:
-     - M70BREEZE.EXE
+     - M70BRZ.EXE
      - Qt5Core.dll, Qt5Gui.dll, Qt5Widgets.dll, Qt5Svg.dll
      - libgcc_s_seh-1.dll, libstdc++-6.dll, libwinpthread-1.dll
      - platforms/qwindows.dll
@@ -86,7 +86,7 @@ def main() -> int:
     ])
     shutil.copy2(breeze_out / "styles" / "breeze.dll", bundle_dir / "styles" / "breeze.dll")
 
-    # 2. Compile M70BREEZE.EXE
+    # 2. Compile M70BRZ.EXE
     qt_bin = qt_dir / "bin"
     qt_inc = qt_dir / "include"
     qt_lib = qt_dir / "lib"
@@ -121,7 +121,7 @@ def main() -> int:
         ], env=env)
         c_objs.append(zo)
 
-    exe_path = bundle_dir / "M70BREEZE.EXE"
+    exe_path = bundle_dir / "M70BRZ.EXE"
     run_cmd([
         str(gxx),
         "-std=c++17",

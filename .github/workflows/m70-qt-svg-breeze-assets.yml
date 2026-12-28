@@ -70,7 +70,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path build\m70-zlib | Out-Null
           tar -xzf $zlib --strip-components=1 -C build\m70-zlib
 
-      - name: Build isolated breeze.dll (Build 1 == Build 2) & M70BREEZE.EXE Qt5Svg bundle
+      - name: Build isolated breeze.dll (Build 1 == Build 2) & M70BRZ.EXE Qt5Svg bundle
         shell: pwsh
         run: |
           $env:SOURCE_DATE_EPOCH = "1735257600"

@@ -3,12 +3,12 @@ r"""
 Paragon OS M70 — Dual-Backend Live Qt 5.15.2 Breeze + Qt5Svg Qualification Runner.
 
 Runs on both BGA (-machine pc) and virtio-gpu 2D (-machine q35):
-  1. Audits 100% of PE32+ static imports across M70BREEZE.EXE, Qt5Svg.dll,
+  1. Audits 100% of PE32+ static imports across M70BRZ.EXE, Qt5Svg.dll,
      imageformats/qsvg.dll, iconengines/qsvgicon.dll, styles/breeze.dll, and
      the Qt 5.15.2 runtime closure (asserts 0 missing OS imports).
   2. Stages \QUAL\ into a 64 MiB disposable FAT32 disk image while preserving
      \APEX\ byte-for-byte identical to the immutable disk template.
-  3. Launches `run-pe \QUAL\M70BREEZE.EXE` live on Paragon OS in QEMU and verifies:
+  3. Launches `run-pe \QUAL\M70BRZ.EXE` live on Paragon OS in QEMU and verifies:
      - styles/breeze.dll dynamically discovered & active ([M70_QT] ACTIVE_STYLE=breeze)
      - BreezeLight.colors parsed & .svgz tinted via Qt5Svg ([M70_QT] SVGZ_OK=1)
      - QMP screendump confirms Light palette + Breeze accent pixels rendered
@@ -124,7 +124,7 @@ def audit_pe_closure(
     shutil.rmtree(tmp_apex, ignore_errors=True)
 
     targets = [
-        bundle_dir / "M70BREEZE.EXE",
+        bundle_dir / "M70BRZ.EXE",
         bundle_dir / "Qt5Svg.dll",
         bundle_dir / "imageformats" / "qsvg.dll",
         bundle_dir / "iconengines" / "qsvgicon.dll",
@@ -300,7 +300,7 @@ def run_backend_pass(
         if mode == "virtio_gpu" and "backend=bga-lfb" in boot_log:
             backend_ok = False
 
-        sess.send_line(r"run-pe \QUAL\M70BREEZE.EXE")
+        sess.send_line(r"run-pe \QUAL\M70BRZ.EXE")
 
         t_wait = time.monotonic() + 90.0
         window_shown = False
@@ -310,7 +310,7 @@ def run_backend_pass(
             if "[M70_QT] WINDOW_SHOWN" in buf:
                 window_shown = True
                 break
-            if "[QUAL64] path=\\QUAL\\M70BREEZE.EXE" in buf:
+            if "[QUAL64] path=\\QUAL\\M70BRZ.EXE" in buf:
                 qual_done = True
                 break
             time.sleep(0.1)
@@ -344,7 +344,7 @@ def run_backend_pass(
 
             # Exit cleanly via real QMP Escape key
             sess.qmp.tap_key("esc")
-            sess.wait_for("[QUAL64] path=\\QUAL\\M70BREEZE.EXE", timeout=25.0)
+            sess.wait_for("[QUAL64] path=\\QUAL\\M70BRZ.EXE", timeout=25.0)
             qual_done = True
 
         if qual_done:
@@ -353,7 +353,7 @@ def run_backend_pass(
         full_log = sess.full_log()
         m_qual = None
         for m in wo8p.QUAL64_RE.finditer(full_log):
-            if m.group("path") == "\\QUAL\\M70BREEZE.EXE":
+            if m.group("path") == "\\QUAL\\M70BRZ.EXE":
                 m_qual = m
 
         load_st = int(m_qual.group("load_status"), 16) if m_qual else -1
