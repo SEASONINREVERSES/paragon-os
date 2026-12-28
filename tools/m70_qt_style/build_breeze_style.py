@@ -332,25 +332,41 @@ def main() -> int:
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "1735257600"))
     out_dll = out_dir / "styles" / "breeze.dll"
 
-    with tempfile.TemporaryDirectory(prefix="m70_breeze_b1_") as td1:
-        compile_once(tarball, shim_dir, qt_dir, mingw_dir, Path(td1), out_dll, args.jobs)
+    work_dir = out_dir / "_work"
+    shutil.rmtree(work_dir, ignore_errors=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        compile_once(tarball, shim_dir, qt_dir, mingw_dir, work_dir, out_dll, args.jobs)
         sha1 = sha256_file(out_dll)
 
         src_tgz = out_dir / f"m70-breeze-{BREEZE_VERSION}-corresponding-source.tar.gz"
         src_sha = build_corresponding_source_tarball(
-            Path(td1) / "src", shim_dir, Path(__file__).resolve(), src_tgz, epoch
+            work_dir / "src", shim_dir, Path(__file__).resolve(), src_tgz, epoch
         )
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
     repro_verified = False
     sha2 = None
     if not args.skip_repro:
-        with tempfile.TemporaryDirectory(prefix="m70_breeze_b2_") as td2:
-            dll2 = Path(td2) / "breeze.dll"
-            compile_once(tarball, shim_dir, qt_dir, mingw_dir, Path(td2), dll2, args.jobs)
+        work_dir.mkdir(parents=True, exist_ok=True)
+        dll2 = out_dir / "_breeze_build2.dll"
+        try:
+            compile_once(tarball, shim_dir, qt_dir, mingw_dir, work_dir, dll2, args.jobs)
             sha2 = sha256_file(dll2)
             if sha1 != sha2:
-                raise RuntimeError(f"Build 1 != Build 2 SHA-256 for breeze.dll: {sha1} != {sha2}")
+                b1 = out_dll.read_bytes()
+                b2 = dll2.read_bytes()
+                diffs = [i for i in range(min(len(b1), len(b2))) if b1[i] != b2[i]][:16]
+                raise RuntimeError(
+                    f"Build 1 != Build 2 SHA-256 for breeze.dll: {sha1} != {sha2} "
+                    f"(len1={len(b1)} len2={len(b2)} first_diff_offsets={diffs})"
+                )
             repro_verified = True
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
+            if dll2.exists():
+                dll2.unlink()
 
     manifest = {
         "component": "plasma/breeze kstyle QStylePlugin",
