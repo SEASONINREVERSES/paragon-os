@@ -294,6 +294,7 @@ def compile_once(
         str(gxx),
         "-shared",
         "-Wl,--no-insert-timestamp",
+        "-Wl,--image-base,0x69000000",
         "-Wl,--strip-all",
         "-o", str(out_dll),
     ] + [str(o) for o in objs] + [
@@ -350,7 +351,7 @@ def main() -> int:
     sha2 = None
     if not args.skip_repro:
         work_dir.mkdir(parents=True, exist_ok=True)
-        dll2 = out_dir / "_breeze_build2.dll"
+        dll2 = out_dir / "_b2" / "breeze.dll"
         try:
             compile_once(tarball, shim_dir, qt_dir, mingw_dir, work_dir, dll2, args.jobs)
             sha2 = sha256_file(dll2)
@@ -365,8 +366,7 @@ def main() -> int:
             repro_verified = True
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
-            if dll2.exists():
-                dll2.unlink()
+            shutil.rmtree(out_dir / "_b2", ignore_errors=True)
 
     manifest = {
         "component": "plasma/breeze kstyle QStylePlugin",
