@@ -102,7 +102,7 @@ def audit_pe_closure(
     wine_dlls_dir: Path,
     tier2_dlls_dir: Path,
 ) -> dict[str, object]:
-    """Verify 100% of static PE32+ imports resolve across \APEX\ + bundle + Wine + Tier2."""
+    r"""Verify 100% of static PE32+ imports resolve across \APEX\ + bundle + Wine + Tier2."""
     exports_by_dll: dict[str, set[str]] = {}
 
     tmp_apex = bundle_dir.parent / "_tmp_m70_apex_exp"
