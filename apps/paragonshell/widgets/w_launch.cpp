@@ -1,16 +1,16 @@
 /* ============================================================================
- * Paragon OS M71 Widget Plugin 1/10 — app-launcher (w_launch.dll)
+ * Paragon OS M71/M72 Widget Plugin 1/10 — app-launcher (w_launch.dll)
  * Copyright (c) 2026 Paragon OS Project (MIT License)
  *
- * Paragon glossy 'P' monogram button + categorized app menu:
- *   Files & Web:  APEXEXP.EXE, APEXWEB.EXE
- *   System Tools: APEXTMGR.EXE, PRGNMON.EXE, CMD.EXE, DISKPART.EXE, PARAGONSET.EXE
- *   Diagnostics:  EXTM28.EXE
- *   Layouts:      4 preset switcher items
- *   Power:        Reboot, Shutdown
+ * Paragon glossy 'P' monogram button + declarative categorized app menu
+ * loaded from \APEX\CONFIG\apps.json (with safe built-in fallback).
  * ============================================================================ */
 #include "paragon_widget.h"
+#include "paragon_apps.h"
 
+#include <QtCore/QCoreApplication>
+#include <QtCore/QFile>
+#include <QtCore/QMap>
 #include <QtCore/QObject>
 #include <QtGui/QLinearGradient>
 #include <QtGui/QPainter>
@@ -18,6 +18,50 @@
 #include <QtWidgets/QAction>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QToolButton>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
+static void launcherDebugLog(const QString &msg) {
+#ifdef _WIN32
+    QByteArray b = (msg + QStringLiteral("\n")).toLatin1();
+    OutputDebugStringA(b.constData());
+#else
+    (void)msg;
+#endif
+}
+
+static void loadAppsRegistry(PARAGON_APP_REGISTRY *reg) {
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QString candidates[] = {
+        QStringLiteral("C:\\APEX\\CONFIG\\apps.json"),
+        QStringLiteral("\\APEX\\CONFIG\\apps.json"),
+        appDir + QStringLiteral("/apps.json"),
+        appDir + QStringLiteral("/CONFIG/apps.json"),
+    };
+    for (const QString &p : candidates) {
+        if (QFile::exists(p)) {
+            QByteArray pathUtf8 = p.toUtf8();
+            int ok = paragon_apps_load_file(pathUtf8.constData(), reg);
+            if (ok) {
+                launcherDebugLog(QStringLiteral("[PARAGONSHELL] APPS_JSON=LOADED PATH=%1 COUNT=%2")
+                                     .arg(p)
+                                     .arg(reg->count));
+            } else {
+                launcherDebugLog(QStringLiteral("[PARAGONSHELL] APPS_JSON=FALLBACK_MALFORMED PATH=%1 COUNT=%2")
+                                     .arg(p)
+                                     .arg(reg->count));
+            }
+            return;
+        }
+    }
+    paragon_apps_load_defaults(reg);
+    launcherDebugLog(QStringLiteral("[PARAGONSHELL] APPS_JSON=FALLBACK_DEFAULT COUNT=%1").arg(reg->count));
+}
 
 static QIcon makeParagonMonogramIcon(bool isDark) {
     QPixmap pm(24, 24);
@@ -37,7 +81,6 @@ static QIcon makeParagonMonogramIcon(bool isDark) {
     p.setBrush(grad);
     p.drawRoundedRect(1, 1, 22, 22, 6, 6);
 
-    /* Subtle top gloss highlight */
     p.setPen(Qt::NoPen);
     p.setBrush(QColor(255, 255, 255, 58));
     p.drawRoundedRect(2, 2, 20, 9, 4, 4);
@@ -87,19 +130,23 @@ private:
         QMenu *menu = new QMenu(this);
         menu->setObjectName(QStringLiteral("paragon_launcher_menu"));
 
-        QMenu *filesWeb = menu->addMenu(QStringLiteral("Files & Web"));
-        addLaunchAction(filesWeb, QStringLiteral("File Explorer (APEXEXP)"), QStringLiteral("\\APEX\\APEXEXP.EXE"));
-        addLaunchAction(filesWeb, QStringLiteral("Web Browser (APEXWEB)"), QStringLiteral("\\APEX\\APEXWEB.EXE"));
+        PARAGON_APP_REGISTRY reg;
+        loadAppsRegistry(&reg);
 
-        QMenu *sysTools = menu->addMenu(QStringLiteral("System Tools"));
-        addLaunchAction(sysTools, QStringLiteral("Task Manager (APEXTMGR)"), QStringLiteral("\\APEX\\APEXTMGR.EXE"));
-        addLaunchAction(sysTools, QStringLiteral("Telemetry Monitor (PRGNMON)"), QStringLiteral("\\APEX\\PRGNMON.EXE"));
-        addLaunchAction(sysTools, QStringLiteral("Command Prompt (CMD)"), QStringLiteral("\\APEX\\CMD.EXE"));
-        addLaunchAction(sysTools, QStringLiteral("Disk Partitioner (DISKPART)"), QStringLiteral("\\APEX\\DISKPART.EXE"));
-        addLaunchAction(sysTools, QStringLiteral("Appearance Settings (PARAGONSET)"), QStringLiteral("\\APEX\\PARAGONSET.EXE"));
-
-        QMenu *diagMenu = menu->addMenu(QStringLiteral("Diagnostics"));
-        addLaunchAction(diagMenu, QStringLiteral("Win32 Test App (EXTM28)"), QStringLiteral("\\APEX\\EXTM28.EXE"));
+        QMap<QString, QMenu *> catMenus;
+        QStringList catOrder;
+        for (uint32_t i = 0; i < reg.count; ++i) {
+            const PARAGON_APP_ENTRY &e = reg.entries[i];
+            QString cat = QString::fromUtf8(e.category);
+            if (cat.isEmpty()) cat = QStringLiteral("Applications");
+            if (!catMenus.contains(cat)) {
+                catMenus.insert(cat, menu->addMenu(cat));
+                catOrder.append(cat);
+            }
+            addLaunchAction(catMenus.value(cat),
+                            QString::fromUtf8(e.display_name),
+                            QString::fromUtf8(e.exe_path));
+        }
 
         menu->addSeparator();
         QMenu *layouts = menu->addMenu(QStringLiteral("Panel Layout"));

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <!-- Paragon OS v0.5.4 — Paragon Breeze Dark Wallpaper (MIT License) -->
+  <defs>
+    <linearGradient id="bgDark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="50%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0B2239"/>
+    </linearGradient>
+    <linearGradient id="accent1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2980B9" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#0E4F79" stop-opacity="0.75"/>
+    </linearGradient>
+    <linearGradient id="accent2" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3DAEE9" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#1B3B5F" stop-opacity="0.15"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#bgDark)"/>
+  <polygon points="0,560 480,280 1280,500 1280,720 0,720" fill="url(#accent1)"/>
+  <polygon points="0,360 390,190 920,440 1280,260 1280,720 0,720" fill="url(#accent2)"/>
+  <polygon points="720,0 1280,0 1280,320 940,180" fill="#3DAEE9" fill-opacity="0.12"/>
+</svg>

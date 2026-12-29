@@ -1,5 +1,8 @@
 #include "apex_types.h"
 #include "apex_hal.h"
+#ifdef __x86_64__
+#include "apex_fbcon.h"
+#endif
 #include "apex_io.h"
 #include "apex_win32k.h"
 
@@ -348,6 +351,14 @@ void Ps2HandleKeyboardIrq(void) {
             g_SecureAttentionPending = TRUE;
             continue;
         }
+#ifdef __x86_64__
+        /* M72: Ctrl+Alt+F12 (0x58) lock-free read-only klog hang-dump */
+        if (sc == 0x58U &&
+            (g_Modifiers & (PS2_MOD_CTRL | PS2_MOD_ALT)) == (PS2_MOD_CTRL | PS2_MOD_ALT)) {
+            (void)FbconHangDumpLastKlog(40U);
+            continue;
+        }
+#endif
 
         char base = g_ScancodeTable[sc];
         ULONG vk = scancode_to_vk(sc, base);

@@ -1,16 +1,38 @@
 /* ============================================================================
- * Paragon OS M71 Widget Plugin 8/10 — quick-launch (w_quick.dll)
+ * Paragon OS M71/M72 Widget Plugin 8/10 — quick-launch (w_quick.dll)
  * Copyright (c) 2026 Paragon OS Project (MIT License)
  *
- * Configurable pinned app launcher strip (Explorer, Browser, Terminal, Settings).
+ * Declarative pinned app launcher strip loaded from \APEX\CONFIG\apps.json
+ * (pinned == true entries) with built-in fallback.
  * ============================================================================ */
 #include "paragon_widget.h"
+#include "paragon_apps.h"
 
+#include <QtCore/QCoreApplication>
+#include <QtCore/QFile>
 #include <QtCore/QObject>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
 #include <QtWidgets/QBoxLayout>
 #include <QtWidgets/QToolButton>
+
+static void loadQuickApps(PARAGON_APP_REGISTRY *reg) {
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QString candidates[] = {
+        QStringLiteral("C:\\APEX\\CONFIG\\apps.json"),
+        QStringLiteral("\\APEX\\CONFIG\\apps.json"),
+        appDir + QStringLiteral("/apps.json"),
+        appDir + QStringLiteral("/CONFIG/apps.json"),
+    };
+    for (const QString &p : candidates) {
+        if (QFile::exists(p)) {
+            QByteArray pathUtf8 = p.toUtf8();
+            (void)paragon_apps_load_file(pathUtf8.constData(), reg);
+            return;
+        }
+    }
+    paragon_apps_load_defaults(reg);
+}
 
 static QIcon makeQuickBadge(const QString &tag, const QColor &accent) {
     QPixmap pm(20, 20);
@@ -40,25 +62,26 @@ public:
         lay->setContentsMargins(2, 2, 2, 2);
         lay->setSpacing(2);
 
-        struct PinItem { const char *tag; const char *tip; const char *exe; uint32_t rgb; };
-        const PinItem pins[] = {
-            {"F",  "File Explorer (APEXEXP.EXE)",  "\\APEX\\APEXEXP.EXE",    0x2980B9U},
-            {"W",  "Web Browser (APEXWEB.EXE)",    "\\APEX\\APEXWEB.EXE",    0x16A085U},
-            {">_", "Command Prompt (CMD.EXE)",     "\\APEX\\CMD.EXE",        0x34495EU},
-            {"S",  "Settings (PARAGONSET.EXE)",    "\\APEX\\PARAGONSET.EXE", 0x8E44ADU},
-        };
-        for (const auto &pin : pins) {
+        PARAGON_APP_REGISTRY reg;
+        loadQuickApps(&reg);
+
+        int added = 0;
+        for (uint32_t i = 0; i < reg.count && added < 8; ++i) {
+            const PARAGON_APP_ENTRY &e = reg.entries[i];
+            if (!e.pinned) continue;
             auto *btn = new QToolButton(this);
             btn->setAutoRaise(true);
             btn->setFixedSize(26, 26);
             btn->setIconSize(QSize(18, 18));
-            btn->setIcon(makeQuickBadge(QString::fromLatin1(pin.tag), QColor::fromRgb(pin.rgb)));
-            btn->setToolTip(QString::fromLatin1(pin.tip));
-            QString exe = QString::fromLatin1(pin.exe);
+            btn->setIcon(makeQuickBadge(QString::fromUtf8(e.badge),
+                                        QColor::fromRgb(e.accent_rgb)));
+            btn->setToolTip(QString::fromUtf8(e.display_name));
+            QString exe = QString::fromUtf8(e.exe_path);
             QObject::connect(btn, &QToolButton::clicked, this, [this, exe]() {
                 if (m_host) m_host->launchApp(exe);
             });
             lay->addWidget(btn);
+            added++;
         }
     }
 
