@@ -193,6 +193,7 @@ public:
     ParagonSettingsWindow(QApplication &app, const QString &appDir)
         : QMainWindow(nullptr), m_app(app), m_appDir(appDir) {
         setWindowTitle(QStringLiteral("Paragon Appearance & Desktop Settings"));
+        setMaximumSize(900, 620);
         resize(760, 520);
 
         ParagonColorsInitLight(&m_lightScheme);
@@ -203,12 +204,14 @@ public:
         auto *rootLay = new QVBoxLayout(central);
 
         m_tabs = new QTabWidget(central);
-        m_tabs->addTab(buildColorsWallpaperTab(), QStringLiteral("Colors & Wallpaper"));
-        m_tabs->addTab(buildStyleTab(),           QStringLiteral("Application Style"));
-        m_tabs->addTab(buildDecoTab(),            QStringLiteral("Window Decorations"));
+        m_tabs->setUsesScrollButtons(true);
+        m_tabs->setElideMode(Qt::ElideRight);
+        m_tabs->addTab(buildColorsWallpaperTab(), QStringLiteral("Colors"));
+        m_tabs->addTab(buildStyleTab(),           QStringLiteral("Style"));
+        m_tabs->addTab(buildDecoTab(),            QStringLiteral("Decorations"));
         m_tabs->addTab(buildIconsTab(),           QStringLiteral("Icons"));
         m_tabs->addTab(buildCursorsTab(),         QStringLiteral("Cursors"));
-        m_tabs->addTab(buildPanelsTab(),          QStringLiteral("Panels & Widgets"));
+        m_tabs->addTab(buildPanelsTab(),          QStringLiteral("Panels"));
         rootLay->addWidget(m_tabs, 1);
 
         m_statusLabel = new QLabel(QStringLiteral("Ready — changes persist atomically to SYSTEM.HIV."), central);

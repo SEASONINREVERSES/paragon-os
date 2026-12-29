@@ -252,7 +252,8 @@ public:
     ParagonTelemetryWindow(QApplication &app, const QString &appDir)
         : QMainWindow(nullptr), m_app(app), m_appDir(appDir) {
         setWindowTitle(QStringLiteral("Paragon Telemetry Terminal (PRGNMON)"));
-        resize(960, 620);
+        setMaximumSize(900, 620);
+        resize(840, 540);
 
         auto *central = new QWidget(this);
         auto *rootLay = new QVBoxLayout(central);
