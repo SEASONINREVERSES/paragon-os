@@ -75,7 +75,7 @@ def run_backend(
             raise RuntimeError(f"[{mode}] Expected video marker {backend_marker!r} not seen")
 
         # 1. OOBE Desktop Style selector
-        sess1.send_line(r"run-pe \APEX\OOBE.EXE --host=PARAGON-M73 --user=M73USER --res=800x600 --tz=UTC-8 --theme=BreezeDark --layout=top-bar-dock")
+        sess1.send_line(r"winlogon --shell \APEX\OOBE.EXE --host=PARAGON-M73 --user=M73USER --res=800x600 --tz=UTC-8 --theme=BreezeDark --layout=top-bar-dock")
         if not m72q.wait_for_marker(sess1, "[OOBE] STEP=3B_DESKTOP_STYLE theme=BreezeDark layout=top-bar-dock panels_json=1", 45.0):
             raise TimeoutError(f"[{mode}] OOBE Desktop Style selector marker not seen")
         if not m72q.wait_for_marker(sess1, "[OOBE] COMPLETE user=M73USER", 30.0):
@@ -156,7 +156,7 @@ def run_backend(
         m72q.boot_to_debug_shell(sess2, mode)
 
         # 2a. Forced 0xC0000005 once -> [DBG_CRASH] -> automatic respawn -> clean exit (no respawn)
-        sess2.send_line(r"run-pe \APEX\WINLOGON.EXE --shell \QUAL\PRGNSHL.EXE --crash-once C:/QUAL/M73CRASH.FLG")
+        sess2.send_line(r"winlogon --shell \QUAL\PRGNSHL.EXE --crash-once C:/QUAL/M73CRASH.FLG")
         if not m72q.wait_for_marker(sess2, "[WINLOGON] SHELL_CRASH_RESPAWN", 90.0):
             raise TimeoutError(f"[{mode}] WINLOGON.EXE SHELL_CRASH_RESPAWN not seen")
         if not m72q.wait_for_marker(sess2, "[PARAGONSHELL] CRASH_RESPAWN_RECOVERED=1", 90.0):
@@ -170,13 +170,13 @@ def run_backend(
         sess2.wait_for("apex64-krnl>", timeout=30.0)
 
         # 2b. 3x consecutive crashes -> CMD.EXE fallback
-        sess2.send_line(r"run-pe \APEX\WINLOGON.EXE --shell \QUAL\PRGNSHL.EXE --crash-always")
+        sess2.send_line(r"winlogon --shell \QUAL\PRGNSHL.EXE --crash-always")
         if not m72q.wait_for_marker(sess2, "[WINLOGON] SHELL_CRASH_FALLBACK_CMD=\\APEX\\CMD.EXE", 120.0):
             raise TimeoutError(f"[{mode}] WINLOGON.EXE 3x crash CMD.EXE fallback not seen")
         sess2.wait_for("apex64-krnl>", timeout=30.0)
 
         # 2c. Verify KLOG.EXE --boot runs cleanly after crash-recovery fallback
-        sess2.send_line(r"run-pe \APEX\KLOG.EXE --boot")
+        sess2.send_line(r"run-pe \APEX\KLOG.EXE")
         if not m72q.wait_for_marker(sess2, "[INFO][BOOT64]", 30.0):
             raise TimeoutError(f"[{mode}] KLOG.EXE --boot output not seen")
         sess2.wait_for("[QUAL64] path=\\APEX\\KLOG.EXE", timeout=25.0)
