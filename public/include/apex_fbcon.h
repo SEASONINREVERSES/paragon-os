@@ -39,6 +39,8 @@ void    FbconAppendRecord(const APEX_KLOG_RECORD *rec);
 void    FbconFlush(void);
 void    FbconReplayFromKlog(void);
 void    FbconGetStats(FBCON_STATS *out_stats);
+/* M72: Lock-free read-only hang dump (zero heap alloc, zero win32k locks) */
+uint32_t FbconHangDumpLastKlog(uint32_t max_lines);
 
 #ifdef APEX_HOST_BUILD
 void    FbconHostAttachSurface(uint32_t *ram_lfb, uint32_t width, uint32_t height);

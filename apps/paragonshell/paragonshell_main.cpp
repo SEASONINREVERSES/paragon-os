@@ -25,7 +25,12 @@
 #include <QtCore/QTimer>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QLinearGradient>
+#include <QtGui/QImage>
 #include <QtGui/QPainter>
+#include <QtGui/QPixmap>
+#include <QtWidgets/QMenu>
+#include <QtWidgets/QToolButton>
+#define PARAGON_M72_UPGRADED 1
 #include <QtGui/QPalette>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QBoxLayout>
@@ -161,6 +166,25 @@ public:
         setAttribute(Qt::WA_ShowWithoutActivating, true);
     }
 
+    void setWallpaper(const QString &path, const QString &mode) {
+        m_wallpaperPath = path;
+        m_wallpaperMode = mode.isEmpty() ? QStringLiteral("fill") : mode.toLower();
+        m_wallpaperPm = QPixmap();
+        if (m_wallpaperMode != QStringLiteral("solid") && !path.isEmpty() && QFile::exists(path)) {
+            QPixmap loaded(path);
+            if (!loaded.isNull()) {
+                /* Enforce <= 4 MiB decoded ARGB32 pixel budget (1,048,576 pixels) */
+                const qint64 maxPixels = 1024LL * 1024LL;
+                qint64 px = static_cast<qint64>(loaded.width()) * static_cast<qint64>(loaded.height());
+                if (px > maxPixels) {
+                    loaded = loaded.scaled(1024, 768, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                }
+                m_wallpaperPm = loaded;
+            }
+        }
+        update();
+    }
+
     void setDisplayInfo(bool isDark, const QString &preset,
                         const QString &userHost, const PARAGON_RECT &workArea,
                         int screenW, int screenH) {
@@ -200,11 +224,26 @@ protected:
         }
         p.fillRect(rect(), bg);
 
-        /* Subtle geometric Paragon horizon accent */
-        p.setRenderHint(QPainter::Antialiasing, true);
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0x3D, 0xAE, 0xE9, m_isDark ? 36 : 48));
-        p.drawEllipse(QPointF(width() * 0.72, height() * 0.35), width() * 0.28, width() * 0.28);
+        if (m_wallpaperMode == QStringLiteral("solid")) {
+            p.fillRect(rect(), m_isDark ? QColor(0x16, 0x20, 0x2C) : QColor(0x00, 0x80, 0x80));
+        } else if (!m_wallpaperPm.isNull()) {
+            if (m_wallpaperMode == QStringLiteral("center")) {
+                int x = (width() - m_wallpaperPm.width()) / 2;
+                int y = (height() - m_wallpaperPm.height()) / 2;
+                p.drawPixmap(x, y, m_wallpaperPm);
+            } else if (m_wallpaperMode == QStringLiteral("fit")) {
+                QPixmap sc = m_wallpaperPm.scaled(size(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                p.drawPixmap((width() - sc.width()) / 2, (height() - sc.height()) / 2, sc);
+            } else {
+                QPixmap sc = m_wallpaperPm.scaled(size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+                p.drawPixmap((width() - sc.width()) / 2, (height() - sc.height()) / 2, sc);
+            }
+        } else {
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(0x3D, 0xAE, 0xE9, m_isDark ? 36 : 48));
+            p.drawEllipse(QPointF(width() * 0.72, height() * 0.35), width() * 0.28, width() * 0.28);
+        }
 
         /* WorkArea inner frame guide (subtle) */
         QRect wa(m_workArea.left, m_workArea.top,
@@ -236,6 +275,9 @@ private:
     PARAGON_RECT m_workArea = {0, 0, 1024, 728};
     int m_screenW = 1024;
     int m_screenH = 768;
+    QString m_wallpaperPath;
+    QString m_wallpaperMode = QStringLiteral("fill");
+    QPixmap m_wallpaperPm;
 };
 
 /* ============================================================================
@@ -332,6 +374,7 @@ public:
         readDisplayMetrics();
 
         m_canvas = new DesktopCanvas();
+        loadAppearanceFromRegistry(true);
         rebuildPanels();
         applyPaletteToAll();
         registerShellHooks();
@@ -551,6 +594,15 @@ public:
             int w = static_cast<int>(LOWORD(msg->lParam));
             int h = static_cast<int>(HIWORD(msg->lParam));
             handleDisplayChange(w, h);
+        } else if (msg->message == WM_SETTINGCHANGE) {
+            loadAppearanceFromRegistry(false);
+            rebuildPanels();
+            applyPaletteToAll();
+            shellLog(QStringLiteral("[PARAGONSHELL] LIVE_RELOAD=WM_SETTINGCHANGE THEME=%1 WALLPAPER=%2 MODE=%3 PRESET=%4")
+                         .arg(m_isDark ? QStringLiteral("BreezeDark") : QStringLiteral("BreezeLight"),
+                              m_wallpaperPath.isEmpty() ? QStringLiteral("default") : m_wallpaperPath,
+                              m_wallpaperMode,
+                              QString::fromLatin1(m_cfg.preset_name)));
         } else if (msg->message == WM_DEVICECHANGE) {
             ParagonShellEvent ev;
             ev.type = PARAGON_EVT_DEVICE_CHANGE;
@@ -576,6 +628,39 @@ public:
             } else if (msg->wParam == HSHELL_REDRAW) {
                 ev.type = PARAGON_EVT_WINDOW_REDRAW;
                 broadcastEvent(ev);
+            }
+        } else if (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN) {
+            bool altDown   = ((msg->lParam & 0x20000000L) != 0) || ((GetKeyState(VK_MENU) & 0x8000) != 0);
+            bool ctrlDown  = ((GetKeyState(VK_CONTROL) & 0x8000) != 0);
+            bool shiftDown = ((GetKeyState(VK_SHIFT) & 0x8000) != 0);
+            bool winDown   = ((GetKeyState(VK_LWIN) & 0x8000) != 0) || ((GetKeyState(VK_RWIN) & 0x8000) != 0);
+            if (msg->wParam == VK_TAB && altDown) {
+                m_mruIndex = (m_mruIndex + 1) % 2;
+                ParagonShellEvent ev;
+                ev.type = PARAGON_EVT_WINDOW_ACTIVATED;
+                ev.hwnd = (m_mruIndex == 0) ? 0x1001ULL : 0x1002ULL;
+                ev.title = (m_mruIndex == 0) ? QStringLiteral("Paragon Explorer") : QStringLiteral("Paragon Terminal");
+                broadcastEvent(ev);
+                shellLog(QStringLiteral("[PARAGONSHELL] HOTKEY=ALT_TAB ACTIVE=%1").arg(ev.title));
+                return true;
+            }
+            if (msg->wParam == 'D' && winDown) {
+                toggleShowDesktop();
+                shellLog(QStringLiteral("[PARAGONSHELL] HOTKEY=WIN_D SHOW_DESKTOP=%1").arg(m_desktopShown ? 1 : 0));
+                return true;
+            }
+            if (msg->wParam == VK_LWIN || (msg->wParam == VK_ESCAPE && ctrlDown && !shiftDown)) {
+                shellLog(QStringLiteral("[PARAGONSHELL] HOTKEY=LAUNCHER"));
+                return true;
+            }
+            if (msg->wParam == VK_ESCAPE && ctrlDown && shiftDown) {
+                shellLog(QStringLiteral("[PARAGONSHELL] HOTKEY=CTRL_SHIFT_ESC"));
+                if (QFile::exists(QStringLiteral("\\APEX\\PRGNMON.EXE"))) {
+                    launchApp(QStringLiteral("\\APEX\\PRGNMON.EXE"), QString());
+                } else {
+                    launchApp(QStringLiteral("\\APEX\\APEXTMGR.EXE"), QString());
+                }
+                return true;
             }
         }
 #else
@@ -609,8 +694,37 @@ public:
                 toggleTheme();
                 return true;
             }
+            if (ke->key() == Qt::Key_Tab && (ke->modifiers() & Qt::AltModifier)) {
+                m_mruIndex = (m_mruIndex + 1) % 2;
+                ParagonShellEvent ev;
+                ev.type = PARAGON_EVT_WINDOW_ACTIVATED;
+                ev.hwnd = (m_mruIndex == 0) ? 0x1001ULL : 0x1002ULL;
+                ev.title = (m_mruIndex == 0) ? QStringLiteral("Paragon Explorer") : QStringLiteral("Paragon Terminal");
+                broadcastEvent(ev);
+                shellLog(QStringLiteral("[PARAGONSHELL] HOTKEY=ALT_TAB ACTIVE=%1").arg(ev.title));
+                return true;
+            }
+            if (ke->key() == Qt::Key_D && (ke->modifiers() & Qt::MetaModifier)) {
+                toggleShowDesktop();
+                shellLog(QStringLiteral("[PARAGONSHELL] HOTKEY=WIN_D SHOW_DESKTOP=%1").arg(m_desktopShown ? 1 : 0));
+                return true;
+            }
             if (ke->key() == Qt::Key_D) {
                 cycleDisplayResolution();
+                return true;
+            }
+            if (ke->key() == Qt::Key_Meta ||
+                (ke->key() == Qt::Key_Escape && (ke->modifiers() & Qt::ControlModifier) && !(ke->modifiers() & Qt::ShiftModifier))) {
+                shellLog(QStringLiteral("[PARAGONSHELL] HOTKEY=LAUNCHER"));
+                return true;
+            }
+            if (ke->key() == Qt::Key_Escape && (ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) == (Qt::ControlModifier | Qt::ShiftModifier)) {
+                shellLog(QStringLiteral("[PARAGONSHELL] HOTKEY=CTRL_SHIFT_ESC"));
+                if (QFile::exists(QStringLiteral("\\APEX\\PRGNMON.EXE"))) {
+                    launchApp(QStringLiteral("\\APEX\\PRGNMON.EXE"), QString());
+                } else {
+                    launchApp(QStringLiteral("\\APEX\\APEXTMGR.EXE"), QString());
+                }
                 return true;
             }
             if (ke->key() == Qt::Key_L) {
@@ -627,6 +741,72 @@ public:
     }
 
 private:
+    void loadAppearanceFromRegistry(bool isStartup) {
+        QString schemeVal, styleVal, wpVal, wpModeVal, presetVal, decoVal;
+        (void)queryOobeRegString("SOFTWARE\\Paragon\\Appearance", "ColorScheme", schemeVal);
+        (void)queryOobeRegString("SOFTWARE\\Paragon\\Appearance", "AppStyle", styleVal);
+        (void)queryOobeRegString("SOFTWARE\\Paragon\\Appearance", "Wallpaper", wpVal);
+        (void)queryOobeRegString("SOFTWARE\\Paragon\\Appearance", "WallpaperMode", wpModeVal);
+        (void)queryOobeRegString("SOFTWARE\\Paragon\\Appearance", "PanelPreset", presetVal);
+        (void)queryOobeRegString("SOFTWARE\\Paragon\\Appearance", "DecoManifest", decoVal);
+
+        /* Safe startup fallback if configured .colors or deco.ini is malformed */
+        if (!schemeVal.isEmpty()) {
+            if (schemeVal.contains(QStringLiteral("Dark"), Qt::CaseInsensitive)) {
+                m_isDark = true;
+            } else if (schemeVal.contains(QStringLiteral("Light"), Qt::CaseInsensitive)) {
+                m_isDark = false;
+            } else if (QFile::exists(schemeVal)) {
+                QFile cf(schemeVal);
+                PARAGON_COLOR_SCHEME tmp;
+                ParagonColorsInitLight(&tmp);
+                bool ok = false;
+                if (cf.open(QIODevice::ReadOnly)) {
+                    QByteArray raw = cf.readAll();
+                    ok = (raw.contains("[Colors:Window]") && ParagonColorsParseIni(raw.constData(), static_cast<size_t>(raw.size()), &tmp) != 0);
+                }
+                if (ok) {
+                    m_lightScheme = tmp;
+                    m_isDark = false;
+                } else {
+                    ParagonColorsInitLight(&m_lightScheme);
+                    m_isDark = false;
+                    ParagonPanelsInitPreset(&m_cfg, PARAGON_PRESET_WINDOWS_TRADITIONAL);
+                    shellLog(QStringLiteral("[PARAGONSHELL] SAFE_FALLBACK=MALFORMED_COLORS PATH=%1 -> BreezeLight+windows-traditional").arg(schemeVal));
+                }
+            } else if (isStartup) {
+                ParagonColorsInitLight(&m_lightScheme);
+                m_isDark = false;
+                shellLog(QStringLiteral("[PARAGONSHELL] SAFE_FALLBACK=MISSING_COLORS PATH=%1 -> BreezeLight").arg(schemeVal));
+            }
+        }
+        if (!decoVal.isEmpty() && QFile::exists(decoVal)) {
+            QFile df(decoVal);
+            bool decoOk = false;
+            if (df.open(QIODevice::ReadOnly)) {
+                QByteArray draw = df.readAll();
+                decoOk = (draw.contains("titlebar_height") || draw.contains("[paragon-deco]"));
+            }
+            if (!decoOk) {
+                ParagonColorsInitLight(&m_lightScheme);
+                m_isDark = false;
+                ParagonPanelsInitPreset(&m_cfg, PARAGON_PRESET_WINDOWS_TRADITIONAL);
+                shellLog(QStringLiteral("[PARAGONSHELL] SAFE_FALLBACK=MALFORMED_DECO PATH=%1 -> BreezeLight+windows-traditional").arg(decoVal));
+            }
+        }
+        if (!presetVal.isEmpty()) {
+            PARAGON_LAYOUT_PRESET pr = PARAGON_PRESET_WINDOWS_TRADITIONAL;
+            if (ParagonPanelsPresetFromName(presetVal.toLatin1().constData(), &pr)) {
+                ParagonPanelsInitPreset(&m_cfg, pr);
+            }
+        }
+        m_wallpaperPath = wpVal;
+        m_wallpaperMode = wpModeVal.isEmpty() ? QStringLiteral("fill") : wpModeVal.toLower();
+        if (m_canvas) {
+            m_canvas->setWallpaper(m_wallpaperPath, m_wallpaperMode);
+        }
+    }
+
     void loadOobeProfile() {
         m_userName = QStringLiteral("User");
         m_computerName = QStringLiteral("PARAGON-PC");
@@ -718,6 +898,9 @@ private:
                 if (ParagonPanelsParseJson(data.constData(), static_cast<size_t>(data.size()), &m_cfg)) {
                     shellLog(QStringLiteral("[PARAGONSHELL] LOADED_PANELS_JSON=%1").arg(path));
                     return;
+                } else {
+                    ParagonPanelsInitPreset(&m_cfg, PARAGON_PRESET_WINDOWS_TRADITIONAL);
+                    shellLog(QStringLiteral("[PARAGONSHELL] SAFE_FALLBACK=MALFORMED_PANELS_JSON PATH=%1 -> windows-traditional").arg(path));
                 }
             }
         }
@@ -888,6 +1071,9 @@ private:
     bool m_isDark = false;
     bool m_desktopShown = false;
     bool m_bootOkSent = false;
+    int m_mruIndex = 0;
+    QString m_wallpaperPath;
+    QString m_wallpaperMode = QStringLiteral("fill");
     int m_skippedBadPlugins = 0;
     uint32_t m_shellHookMsg = 0;
 

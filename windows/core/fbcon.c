@@ -357,3 +357,49 @@ void FbconGetStats(FBCON_STATS *out_stats) {
     out_stats->FlushCount      = g_FbconFlushCount;
     out_stats->VramReadbacks   = 0U;
 }
+
+/* M72: Strictly lock-free, read-only klog tail dump onto framebuffer (Ctrl+Alt+F12).
+ * Zero heap allocation, zero win32k.sys locks. */
+static APEX_KLOG_RECORD g_FbconHangDumpBuf[40];
+
+uint32_t FbconHangDumpLastKlog(uint32_t max_lines) {
+    if (g_FbconWidth == 0U || g_FbconHeight == 0U || g_FbconRows <= FBCON_HEADER_ROWS) {
+        return 0U;
+    }
+    if (max_lines == 0U || max_lines > 40U) {
+        max_lines = 40U;
+    }
+    uint64_t latest = KlogGetLatestSeq();
+    uint64_t start_seq = (latest > (uint64_t)max_lines) ? (latest - (uint64_t)max_lines) : 0ULL;
+    uint64_t next_seq = 0ULL;
+    uint64_t dropped = 0ULL;
+    uint32_t cnt = 0U;
+    if (!NT_SUCCESS(KlogQueryRecords(start_seq, g_FbconHangDumpBuf, max_lines,
+                                     &next_seq, &dropped, &cnt))) {
+        return 0U;
+    }
+
+    BOOLEAN prev_active = g_FbconActive;
+    g_FbconActive = TRUE;
+    fbcon_clear_row(0U, 0xFF7F1D1DU);
+    uint32_t c0 = 0U;
+    fbcon_put_str_at(0U, &c0, "PARAGON OS - LOCK-FREE KLOG HANG DUMP (Ctrl+Alt+F12) | LINES=",
+                     FBCON_FG_HEADER, 0xFF7F1D1DU);
+    fbcon_put_u64_at(0U, &c0, (uint64_t)cnt, FBCON_FG_HEADER, 0xFF7F1D1DU);
+    fbcon_clear_row(1U, FBCON_BG_HEADER);
+    uint32_t c1 = 0U;
+    fbcon_put_str_at(1U, &c1, "Read-only static .bss klog64 tail | zero win32k locks | zero heap",
+                     FBCON_FG_HEADER_SUB, FBCON_BG_HEADER);
+
+    g_FbconCursorRow = FBCON_HEADER_ROWS;
+    g_FbconCursorCol = 0U;
+    for (uint32_t r = FBCON_HEADER_ROWS; r < g_FbconRows; ++r) {
+        fbcon_clear_row(r, FBCON_BG_DEFAULT);
+    }
+    for (uint32_t i = 0U; i < cnt; ++i) {
+        FbconAppendRecord(&g_FbconHangDumpBuf[i]);
+    }
+    FbconFlush();
+    g_FbconActive = prev_active;
+    return cnt;
+}

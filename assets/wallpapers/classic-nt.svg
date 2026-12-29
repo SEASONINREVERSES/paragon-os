@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <!-- Paragon OS v0.5.4 — Classic NT Teal Wallpaper (MIT License) -->
+  <defs>
+    <linearGradient id="ntTeal" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#008080"/>
+      <stop offset="100%" stop-color="#006666"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#ntTeal)"/>
+  <rect x="0" y="0" width="1280" height="720" fill="none" stroke="#009999" stroke-width="2" stroke-opacity="0.25"/>
+</svg>

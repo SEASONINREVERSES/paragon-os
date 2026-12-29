@@ -1700,6 +1700,25 @@ static void u32_charq_remove_at(uint32_t k) {
 
 static void u32_dispatch_getmsg_hooks(uint64_t remove_flag, MSG64 *lpMsg);
 
+static uint8_t g_KeyState[256];
+
+static void u32_update_key_state(uint32_t msg, uint64_t wParam, uint64_t rawLParam) {
+    if (msg == U32_WM_KEYDOWN || msg == 0x0104U /* WM_SYSKEYDOWN */) {
+        uint32_t mods = (uint32_t)((rawLParam >> 32) & 0x0FULL);
+        g_KeyState[0x10] = g_KeyState[0xA0] = (mods & 0x01U) ? 0x80U : 0x00U; /* VK_SHIFT / VK_LSHIFT */
+        g_KeyState[0x11] = g_KeyState[0xA2] = (mods & 0x02U) ? 0x80U : 0x00U; /* VK_CONTROL / VK_LCONTROL */
+        g_KeyState[0x12] = g_KeyState[0xA4] = (mods & 0x04U) ? 0x80U : 0x00U; /* VK_MENU / VK_LMENU */
+        g_KeyState[0x5B] = (mods & 0x08U) ? 0x80U : 0x00U;                    /* VK_LWIN */
+        if (wParam < 256ULL) g_KeyState[(uint32_t)wParam] = 0x80U;
+    } else if (msg == 0x0101U /* WM_KEYUP */ || msg == 0x0105U /* WM_SYSKEYUP */) {
+        if (wParam < 256ULL) g_KeyState[(uint32_t)wParam] = 0x00U;
+        g_KeyState[0x10] = g_KeyState[0xA0] = 0x00U;
+        g_KeyState[0x11] = g_KeyState[0xA2] = 0x00U;
+        g_KeyState[0x12] = g_KeyState[0xA4] = 0x00U;
+        g_KeyState[0x5B] = 0x00U;
+    }
+}
+
 __attribute__((ms_abi))
 int32_t PeekMessageW(MSG64 *lpMsg, void *hWnd, uint32_t wMsgFilterMin, uint32_t wMsgFilterMax, uint32_t wRemoveMsg) {
     if (!lpMsg) { u32_set_last_error(U32_ERR_INVALID_PARAMETER); return 0; }
@@ -1753,7 +1772,15 @@ int32_t PeekMessageW(MSG64 *lpMsg, void *hWnd, uint32_t wMsgFilterMin, uint32_t 
     lpMsg->message = km.Message;
     lpMsg->_pad0   = 0U;
     lpMsg->wParam  = km.WParam;
-    lpMsg->lParam  = (int64_t)km.LParam;
+    if (km.Message == U32_WM_KEYDOWN || km.Message == 0x0101U ||
+        km.Message == 0x0104U || km.Message == 0x0105U) {
+        if ((wRemoveMsg & U32_PM_REMOVE) != 0U) {
+            u32_update_key_state(km.Message, km.WParam, km.LParam);
+        }
+        lpMsg->lParam = (int64_t)(km.LParam & 0xFFFFFFFFULL);
+    } else {
+        lpMsg->lParam = (int64_t)km.LParam;
+    }
     lpMsg->time    = km.Time;
     lpMsg->pt.x    = km.PtX;
     lpMsg->pt.y    = km.PtY;
@@ -2972,15 +2999,25 @@ __attribute__((ms_abi))
 uint32_t GetCaretBlinkTime(void) { return 530U; }
 
 __attribute__((ms_abi))
-int16_t GetKeyState(int32_t nVirtKey) { (void)nVirtKey; return 0; }
+int16_t GetKeyState(int32_t nVirtKey) {
+    if (nVirtKey >= 0 && nVirtKey < 256 && (g_KeyState[nVirtKey] & 0x80U) != 0U) {
+        return (int16_t)0x8000;
+    }
+    return 0;
+}
 
 __attribute__((ms_abi))
-int16_t GetAsyncKeyState(int32_t vKey) { (void)vKey; return 0; }
+int16_t GetAsyncKeyState(int32_t vKey) {
+    if (vKey >= 0 && vKey < 256 && (g_KeyState[vKey] & 0x80U) != 0U) {
+        return (int16_t)0x8000;
+    }
+    return 0;
+}
 
 __attribute__((ms_abi))
 int32_t GetKeyboardState(uint8_t *lpKeyState) {
     if (!lpKeyState) return 0;
-    u32_zero_mem(lpKeyState, 256U);
+    for (uint32_t i = 0U; i < 256U; ++i) lpKeyState[i] = g_KeyState[i];
     return 1;
 }
 

@@ -1,0 +1,77 @@
+{
+  "schema": "paragon-apps-v1",
+  "apps": [
+    {
+      "name": "File Explorer (APEXEXP)",
+      "exec": "\\APEX\\APEXEXP.EXE",
+      "icon": "system-file-manager",
+      "category": "Files & Web",
+      "badge": "F",
+      "accent": "#2980B9",
+      "pinned": true
+    },
+    {
+      "name": "Web Browser (APEXWEB)",
+      "exec": "\\APEX\\APEXWEB.EXE",
+      "icon": "internet-web-browser",
+      "category": "Files & Web",
+      "badge": "W",
+      "accent": "#16A085",
+      "pinned": true
+    },
+    {
+      "name": "Task Manager (APEXTMGR)",
+      "exec": "\\APEX\\APEXTMGR.EXE",
+      "icon": "utilities-system-monitor",
+      "category": "System Tools",
+      "badge": "T",
+      "accent": "#2C3E50",
+      "pinned": false
+    },
+    {
+      "name": "Telemetry Monitor (PRGNMON)",
+      "exec": "\\APEX\\PRGNMON.EXE",
+      "icon": "utilities-terminal",
+      "category": "System Tools",
+      "badge": "M",
+      "accent": "#27AE60",
+      "pinned": true
+    },
+    {
+      "name": "Command Prompt (CMD)",
+      "exec": "\\APEX\\CMD.EXE",
+      "icon": "utilities-terminal",
+      "category": "System Tools",
+      "badge": ">_",
+      "accent": "#34495E",
+      "pinned": true
+    },
+    {
+      "name": "Disk Partitioner (DISKPART)",
+      "exec": "\\APEX\\DISKPART.EXE",
+      "icon": "drive-harddisk",
+      "category": "System Tools",
+      "badge": "D",
+      "accent": "#D35400",
+      "pinned": false
+    },
+    {
+      "name": "Appearance Settings (PARAGONSET)",
+      "exec": "\\APEX\\PARAGONSET.EXE",
+      "icon": "preferences-desktop-theme",
+      "category": "System Tools",
+      "badge": "S",
+      "accent": "#8E44AD",
+      "pinned": true
+    },
+    {
+      "name": "Win32 Test App (EXTM28)",
+      "exec": "\\APEX\\EXTM28.EXE",
+      "icon": "applications-development",
+      "category": "Diagnostics",
+      "badge": "X",
+      "accent": "#7F8C8D",
+      "pinned": false
+    }
+  ]
+}

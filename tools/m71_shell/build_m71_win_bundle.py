@@ -101,6 +101,7 @@ def main() -> int:
     # 2. Compile clean MIT C11 libraries (panels_config.c + colors_parser.c)
     panels_o = obj_dir / "panels_config.o"
     colors_o = obj_dir / "colors_parser.o"
+    apps_o = obj_dir / "apps_registry.o"
     dllmain_o = obj_dir / "widget_dllmain.o"
 
     run_cmd([
@@ -114,6 +115,12 @@ def main() -> int:
         f"-I{REPO_ROOT / 'public' / 'include'}",
         "-c", str(REPO_ROOT / "lib" / "paragon_theme" / "colors_parser.c"),
         "-o", str(colors_o),
+    ], env=env)
+    run_cmd([
+        str(gcc), "-std=c11", "-O2",
+        f"-I{REPO_ROOT / 'public' / 'include'}",
+        "-c", str(REPO_ROOT / "lib" / "paragon_shell" / "apps_registry.c"),
+        "-o", str(apps_o),
     ], env=env)
     run_cmd([
         str(gxx), "-std=c++17", "-O2",
@@ -184,6 +191,7 @@ def main() -> int:
             *qt_inc_flags,
             str(src),
             str(dllmain_o),
+            *([str(apps_o)] if stem in ("w_launch", "w_quick") else []),
             f"-L{qt_lib}",
             "-lQt5Widgets",
             "-lQt5Gui",
@@ -211,6 +219,7 @@ def main() -> int:
     for cf in ("BreezeLight.colors", "BreezeDark.colors"):
         shutil.copy2(REPO_ROOT / "assets" / "themes" / "colors" / cf, bundle_dir / cf)
     shutil.copy2(REPO_ROOT / "assets" / "config" / "panels.default.json", bundle_dir / "panels.default.json")
+    shutil.copy2(REPO_ROOT / "assets" / "config" / "apps.json", bundle_dir / "apps.json")
 
     # 7. Write bundle manifest
     files = {}

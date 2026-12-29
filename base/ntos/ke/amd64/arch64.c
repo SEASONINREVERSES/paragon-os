@@ -2118,10 +2118,13 @@ static BOOLEAN gui64_drain_ps2_input_locked(uint32_t pidx) {
                 if (vk == 0x73U && (mods & PS2_MOD_ALT) != 0U) {
                     gui64_push_msg(pidx, target, WM_CLOSE, 0ULL, 0ULL);
                 } else {
-                    uint64_t lp = ((uint64_t)(sc & 0xFFU) << 16) | 1ULL;
+                    uint64_t lp = ((uint64_t)(sc & 0xFFU) << 16) | 1ULL |
+                                  (((uint64_t)(mods & 0x0FU)) << 32);
+                    if ((mods & PS2_MOD_ALT) != 0U) lp |= 0x20000000ULL;
                     gui64_push_msg(pidx, target, WM_KEYDOWN, (uint64_t)vk, lp);
                     if (g_GuiMsgQ64[pidx].Count < APEX64_GUI_MSG_CAP) {
-                        gui64_push_msg(pidx, target, 0x0101U /* WM_KEYUP */, (uint64_t)vk, lp | 0xC0000000ULL);
+                        gui64_push_msg(pidx, target, 0x0101U /* WM_KEYUP */, (uint64_t)vk,
+                                       (lp & 0xFFFFFFFFULL) | 0xC0000000ULL);
                     }
                 }
             }
