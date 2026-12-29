@@ -252,8 +252,7 @@ public:
     ParagonTelemetryWindow(QApplication &app, const QString &appDir)
         : QMainWindow(nullptr), m_app(app), m_appDir(appDir) {
         setWindowTitle(QStringLiteral("Paragon Telemetry Terminal (PRGNMON)"));
-        setMaximumSize(900, 620);
-        resize(840, 540);
+        setFixedSize(640, 440);
 
         auto *central = new QWidget(this);
         auto *rootLay = new QVBoxLayout(central);
@@ -310,7 +309,8 @@ public:
 
         /* Pinned Live Telemetry Strip */
         auto *strip = new QWidget(splitter);
-        strip->setMinimumWidth(270);
+        strip->setMinimumWidth(180);
+        strip->setMaximumWidth(220);
         auto *stripLay = new QVBoxLayout(strip);
 
         auto *memBox = new QGroupBox(QStringLiteral("Memory & 4-State PFN"), strip);
@@ -346,7 +346,8 @@ public:
         splitter->setSizes({ 670, 280 });
         rootLay->addWidget(splitter, 1);
 
-        m_statusLbl = new QLabel(QStringLiteral("Replaying klog64 ring from seq_id=0..."), central);
+        m_statusLbl = new QLabel(QStringLiteral("Replaying klog64..."), central);
+        m_statusLbl->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         rootLay->addWidget(m_statusLbl);
         setCentralWidget(central);
 

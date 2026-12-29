@@ -193,8 +193,7 @@ public:
     ParagonSettingsWindow(QApplication &app, const QString &appDir)
         : QMainWindow(nullptr), m_app(app), m_appDir(appDir) {
         setWindowTitle(QStringLiteral("Paragon Appearance & Desktop Settings"));
-        setMaximumSize(900, 620);
-        resize(760, 520);
+        setFixedSize(640, 440);
 
         ParagonColorsInitLight(&m_lightScheme);
         ParagonColorsInitDark(&m_darkScheme);
@@ -214,7 +213,8 @@ public:
         m_tabs->addTab(buildPanelsTab(),          QStringLiteral("Panels"));
         rootLay->addWidget(m_tabs, 1);
 
-        m_statusLabel = new QLabel(QStringLiteral("Ready — changes persist atomically to SYSTEM.HIV."), central);
+        m_statusLabel = new QLabel(QStringLiteral("Ready (SYSTEM.HIV)"), central);
+        m_statusLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         rootLay->addWidget(m_statusLabel);
 
         auto *btnBar = new QHBoxLayout();
@@ -501,7 +501,10 @@ private:
             m_styleCombo->addItems({ QStringLiteral("Breeze"), QStringLiteral("Fusion"), QStringLiteral("Windows") });
         }
         form->addRow(QStringLiteral("Qt Application Style:"), m_styleCombo);
-        form->addRow(new QLabel(QStringLiteral("Auto-discovers QStylePlugin DLLs in \\APEX\\QT5\\styles\\ (v0.5.5 Kvantum ready)."), w));
+        auto *infoLbl = new QLabel(QStringLiteral("Auto-discovers QStylePlugin DLLs in \\APEX\\QT5\\styles\\."), w);
+        infoLbl->setWordWrap(true);
+        infoLbl->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        form->addRow(infoLbl);
         return w;
     }
 
