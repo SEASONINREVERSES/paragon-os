@@ -177,8 +177,8 @@ public:
 #ifdef _WIN32
         HWND hw = reinterpret_cast<HWND>(winId());
         if (hw) {
-            LONG_PTR ex = GetWindowLongPtrA(hw, GWL_EXSTYLE);
-            SetWindowLongPtrA(hw, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+            LONG_PTR ex = GetWindowLongPtrW(hw, GWL_EXSTYLE);
+            SetWindowLongPtrW(hw, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
             SetWindowPos(hw, HWND_BOTTOM, 0, 0, m_screenW, m_screenH,
                          SWP_NOACTIVATE | SWP_NOSENDCHANGING);
         }
@@ -269,8 +269,8 @@ public:
 #ifdef _WIN32
         HWND hw = reinterpret_cast<HWND>(winId());
         if (hw) {
-            LONG_PTR ex = GetWindowLongPtrA(hw, GWL_EXSTYLE);
-            SetWindowLongPtrA(hw, GWL_EXSTYLE,
+            LONG_PTR ex = GetWindowLongPtrW(hw, GWL_EXSTYLE);
+            SetWindowLongPtrW(hw, GWL_EXSTYLE,
                               ex | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
             SetWindowPos(hw, HWND_TOPMOST, r.left, r.top,
                          r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE);
@@ -480,7 +480,7 @@ public:
 #ifdef _WIN32
         HWND h = reinterpret_cast<HWND>(static_cast<uintptr_t>(hwnd));
         if (h && callbackMsg != 0U) {
-            PostMessageA(h, callbackMsg, static_cast<WPARAM>(uid),
+            PostMessageW(h, callbackMsg, static_cast<WPARAM>(uid),
                          rightClick ? WM_RBUTTONUP : WM_LBUTTONUP);
         }
 #else
@@ -833,7 +833,7 @@ private:
             if (pReg) {
                 (void)pReg(hw);
             }
-            m_shellHookMsg = RegisterWindowMessageA("SHELLHOOK");
+            m_shellHookMsg = RegisterWindowMessageW(L"SHELLHOOK");
             (void)paragonSyscall(SYSCALL64_M69_TRAY_SUBSCRIBE,
                                  static_cast<uint64_t>(reinterpret_cast<uintptr_t>(hw)),
                                  1ULL, 0ULL, 0ULL);

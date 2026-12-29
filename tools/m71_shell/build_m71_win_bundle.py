@@ -152,8 +152,6 @@ def main() -> int:
         "-lQt5Gui",
         "-lQt5Core",
         "-luser32",
-        "-lgdi32",
-        "-lkernel32",
         "-o", str(shell_exe),
     ], env=env)
     shutil.copy2(shell_exe, bundle_dir / "PRGNSHL.EXE")
