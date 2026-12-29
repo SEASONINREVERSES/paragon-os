@@ -176,10 +176,20 @@ def run_backend(
         sess2.wait_for("apex64-krnl>", timeout=30.0)
 
         # 2c. Verify KLOG.EXE --boot runs cleanly after crash-recovery fallback
-        sess2.send_line(r"run-pe \APEX\KLOG.EXE")
-        if not m72q.wait_for_marker(sess2, "[INFO][BOOT64]", 30.0):
-            raise TimeoutError(f"[{mode}] KLOG.EXE --boot output not seen")
-        sess2.wait_for("[QUAL64] path=\\APEX\\KLOG.EXE", timeout=25.0)
+        sess2.send_line("klog-exec --boot")
+        if not m72q.wait_for_marker(sess2, "[KLOG] DONE", 30.0):
+            raise TimeoutError(f"[{mode}] KLOG.EXE --boot DONE marker not seen")
+        sess2.wait_for("apex64-krnl>", timeout=30.0)
+
+        # 2d. Post-crash-recovery WO 6 zero-leak audit via run-pe \QUAL\PRGNMON.EXE
+        sess2.send_line(r"run-pe \QUAL\PRGNMON.EXE")
+        if not m72q.wait_for_marker(sess2, "[PRGNMON] READY RECORDS=", 90.0):
+            raise TimeoutError(f"[{mode}] Post-recovery PRGNMON.EXE did not reach READY")
+        time.sleep(0.3)
+        sess2.qmp.tap_key("esc")
+        if not m72q.wait_for_marker(sess2, "[PRGNMON] CLEAN_EXIT=0", 30.0):
+            raise TimeoutError(f"[{mode}] Post-recovery PRGNMON.EXE CLEAN_EXIT=0 not seen")
+        sess2.wait_for("[QUAL64] path=\\QUAL\\PRGNMON.EXE", timeout=25.0)
         sess2.wait_for("apex64-krnl>", timeout=30.0)
 
         boot2_log = sess2.full_log()
