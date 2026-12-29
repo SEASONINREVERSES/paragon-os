@@ -1,15 +1,17 @@
 /* ============================================================================
- * Paragon OS Milestone 68 / 68.3 — WINLOGON.EXE (Ring 3 Session Supervisor)
+ * Paragon OS Milestone 68 / 68.3 / 71 — WINLOGON.EXE (Ring 3 Session Supervisor)
  *
  * Manages the Ring 3 first-boot OOBE and desktop shell lifecycle:
  *   - Queries HKLM\SYSTEM\Setup\OobeComplete via SYSCALL64_M68_REG_QUERY
+ *   - When --shell <path> [args...] is passed: supervises the specified Ring 3
+ *     shell (e.g. \QUAL\PRGNSHL.EXE or \APEX\PARAGONSHELL.EXE) with crash-only
+ *     respawn via SYSCALL64_M68_REPORT_SHELL_EXIT (clean exit 0 stops without
+ *     respawn; 0xC0000005 respawns up to 2x; 3x falls back to \APEX\CMD.EXE).
  *   - When OobeComplete == 0: launches \APEX\OOBE.EXE via CreateProcessA +
- *     WaitForSingleObject; on clean exit 0 + OobeComplete == 1 launches
- *     Shell= (\APEX\PRGNDESK.EXE); on 0xC0000005 crash enforces bounded 2x
- *     respawn + \APEX\CMD.EXE recovery without corrupting SYSTEM.HIV.
- *   - When OobeComplete == 1: skips OOBE and launches \APEX\PRGNDESK.EXE.
- *   - When OobeComplete is absent (live/diag template): runs M68 supervision
- *     contract verification ([WINLOGON] SUPERVISION_PASS).
+ *     WaitForSingleObject; on clean exit 0 + OobeComplete == 1 supervises Shell=.
+ *   - When OobeComplete == 1: skips OOBE and supervises configured Shell=.
+ *   - When OobeComplete is absent and no --shell override is given: runs M68
+ *     supervision contract verification ([WINLOGON] SUPERVISION_PASS).
  * ============================================================================ */
 #include <stdint.h>
 
@@ -123,6 +125,13 @@ static int wlog_streq(const char *a, const char *b) {
     return (*a == '\0' && *b == '\0');
 }
 
+static int wlog_starts_with(const char *s, const char *prefix) {
+    while (*prefix) {
+        if (*s++ != *prefix++) return 0;
+    }
+    return 1;
+}
+
 static void wlog_zero(void *p, uint32_t n) {
     uint8_t *b = (uint8_t *)p;
     for (uint32_t i = 0; i < n; ++i) b[i] = 0U;
@@ -182,6 +191,68 @@ static int wlog_run_child(const char *app_path, char *cmd_buf, DWORD *out_exit, 
     if (pi.hThread) (void)CloseHandle(pi.hThread);
     if (pi.hProcess) (void)CloseHandle(pi.hProcess);
     return 1;
+}
+
+/* Parse optional "--shell <path> [rest...]" from command line.
+ * Returns 1 if found, 0 otherwise. */
+static int wlog_parse_shell_override(const char *cmd, char *out_path, uint32_t path_cap,
+                                     char *out_args, uint32_t args_cap) {
+    if (!cmd) return 0;
+    const char *p = cmd;
+    while (*p) {
+        if (wlog_starts_with(p, "--shell ")) {
+            p += 8;
+            while (*p == ' ') p++;
+            uint32_t i = 0U;
+            while (*p && *p != ' ' && i + 1U < path_cap) {
+                out_path[i++] = *p++;
+            }
+            out_path[i] = '\0';
+            while (*p == ' ') p++;
+            wlog_strcpy(out_args, args_cap, p);
+            return out_path[0] != '\0';
+        }
+        p++;
+    }
+    return 0;
+}
+
+/* Supervise a Ring 3 desktop shell with crash-only respawn via SYSCALL64_M68_REPORT_SHELL_EXIT. */
+static void wlog_supervise_shell(HANDLE hOut, const char *shell_path, const char *shell_args) {
+    uint32_t attempts = 0U;
+    for (;;) {
+        char sh_cmd[256];
+        wlog_strcpy(sh_cmd, sizeof(sh_cmd), shell_path);
+        if (shell_args && shell_args[0] != '\0') {
+            wlog_append(sh_cmd, sizeof(sh_cmd), " ");
+            wlog_append(sh_cmd, sizeof(sh_cmd), shell_args);
+        }
+
+        DWORD sh_ec = 0U, sh_pid = 0U;
+        if (!wlog_run_child(shell_path, sh_cmd, &sh_ec, &sh_pid)) {
+            wlog_puts(hOut, "[WINLOGON] FAIL: could not launch Shell=\r\n");
+            ExitProcess(1);
+        }
+
+        M68_SHELL_EXIT_REQ req;
+        wlog_zero(&req, sizeof(req));
+        req.ShellPid = sh_pid ? sh_pid : (4400U + attempts);
+        req.ExitStatus = sh_ec;
+        (void)sys64_call(SYSCALL64_M68_REPORT_SHELL_EXIT,
+                         (uint64_t)(uintptr_t)&req, (attempts == 0U) ? 1ULL : 0ULL, 0, 0);
+
+        if (req.OutAction == M68_ACTION_STOP) {
+            wlog_puts(hOut, "[WINLOGON] SHELL_CLEAN_EXIT_STOP\r\n");
+            wlog_puts(hOut, "[WINLOGON] SESSION_HANDOFF_OK\r\n");
+            ExitProcess(0);
+        }
+        attempts++;
+        if (req.OutAction == M68_ACTION_FALLBACK_CMD || attempts >= 3U) {
+            wlog_puts(hOut, "[WINLOGON] SHELL_CRASH_FALLBACK_CMD=\\APEX\\CMD.EXE\r\n");
+            ExitProcess(0);
+        }
+        wlog_puts(hOut, "[WINLOGON] SHELL_CRASH_RESPAWN\r\n");
+    }
 }
 
 static void wlog_run_m68_contract_selftest(HANDLE hOut) {
@@ -278,6 +349,20 @@ void mainCRTStartup(void) {
 
     wlog_puts(hOut, "[WINLOGON] Starting Ring 3 session supervisor...\r\n");
 
+    /* M71 direct shell supervision override (--shell <path> [args...]) */
+    char override_path[M68_MAX_SHELL_PATH];
+    char override_args[192];
+    wlog_zero(override_path, sizeof(override_path));
+    wlog_zero(override_args, sizeof(override_args));
+    if (wlog_parse_shell_override(my_cmd, override_path, sizeof(override_path),
+                                  override_args, sizeof(override_args))) {
+        wlog_puts(hOut, "[WINLOGON] SUPERVISE_SHELL_OVERRIDE=");
+        wlog_puts(hOut, override_path);
+        wlog_puts(hOut, "\r\n");
+        wlog_supervise_shell(hOut, override_path, override_args);
+        return;
+    }
+
     /* Pre-built live/diagnostic template without OobeComplete -> run M68 contract self-test */
     if (!has_oobe) {
         wlog_run_m68_contract_selftest(hOut);
@@ -298,7 +383,6 @@ void mainCRTStartup(void) {
         char oobe_cmd[256];
         wlog_strcpy(oobe_cmd, sizeof(oobe_cmd), "\\APEX\\OOBE.EXE");
         if (my_cmd) {
-            /* Forward any --host/--user/--res/--tz/--fault-test args after executable token */
             const char *p = my_cmd;
             while (*p && *p != ' ') p++;
             while (*p == ' ') p++;
@@ -339,7 +423,7 @@ void mainCRTStartup(void) {
         wlog_puts(hOut, "[WINLOGON] OOBE_SKIPPED OobeComplete=1\r\n");
     }
 
-    /* Launch configured Shell= (default \APEX\PRGNDESK.EXE) */
+    /* Launch & supervise configured Shell= (default \APEX\PRGNDESK.EXE, M73 switches to PARAGONSHELL.EXE) */
     char shell_path[M68_MAX_SHELL_PATH];
     wlog_zero(shell_path, sizeof(shell_path));
     if (sys64_call(SYSCALL64_M68_GET_SHELL_PATH, (uint64_t)(uintptr_t)shell_path,
@@ -347,14 +431,5 @@ void mainCRTStartup(void) {
         wlog_strcpy(shell_path, sizeof(shell_path), "\\APEX\\PRGNDESK.EXE");
     }
 
-    char sh_cmd[M68_MAX_SHELL_PATH];
-    wlog_strcpy(sh_cmd, sizeof(sh_cmd), shell_path);
-    DWORD sh_ec = 0U, sh_pid = 0U;
-    if (wlog_run_child(shell_path, sh_cmd, &sh_ec, &sh_pid)) {
-        wlog_puts(hOut, "[WINLOGON] SESSION_HANDOFF_OK\r\n");
-        ExitProcess(sh_ec);
-    }
-
-    wlog_puts(hOut, "[WINLOGON] FAIL: could not launch Shell=\r\n");
-    ExitProcess(1);
+    wlog_supervise_shell(hOut, shell_path, (const char *)0);
 }
