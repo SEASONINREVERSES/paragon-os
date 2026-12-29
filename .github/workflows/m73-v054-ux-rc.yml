@@ -117,13 +117,15 @@ jobs:
       - name: Cache verified upstream GNU GRUB 2.14 source tarball
         uses: actions/cache@v4
         with:
-          path: .cache/grub-upstream
-          key: grub-2.14-src-v1-${{ hashFiles('third_party/UPSTREAM_MANIFEST.json') }}
+          path: third_party/grub-2.14-dist
+          key: ${{ runner.os }}-grub-2.14-dist-bc8d3c73535b-v1
 
       - name: Pre-fetch & verify declared upstream inputs
         run: |
           set -euo pipefail
-          python3 tools/fetch_upstream_sources.py --all --cache-dir .cache/grub-upstream
+          bash tools/fetch_m16_xxd.sh
+          bash tools/fetch_m27_utils.sh
+          bash tools/fetch_m44_grub.sh --verify-only --cache-dir "$PWD/third_party/grub-2.14-dist"
 
       - name: Build Paragon OS v0.5.4, Wine DLLs & Tier 2 DLLs in offline WO7 container
         run: |
@@ -131,24 +133,31 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-x86 mtools dosfstools python3-pil fonts-dejavu-core
           docker pull "${BUILD_CONTAINER}"
+          VER="$(tr -d '[:space:]' < VERSION)"
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          APEX_BUILD_ID="git-$(git rev-parse HEAD)"
           mkdir -p build/m73-rc build/m73-wine-dlls build/m73-tier2-dlls
           docker run --rm --network=none \
-            -v "${{ github.workspace }}:/workspace" \
+            -e SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" \
+            -e APEX_BUILD_ID="${APEX_BUILD_ID}" \
+            -e TZ=UTC \
+            -e VER="${VER}" \
+            -v "$PWD:/workspace" \
             -w /workspace \
             "${BUILD_CONTAINER}" \
             bash -euo pipefail -c '
-              export SOURCE_DATE_EPOCH=1796515200
-              export PATH="/opt/grub-2.14/bin:/opt/grub-2.14/sbin:$PATH"
-              make -j"$(nproc)" ARCH=amd64 all-amd64
+              python3 -B tools/m48_wine/build_wine_dlls.py --repo-root . --out-dir build/m73-wine-dlls
+              python3 -B tools/m49_qt/build_tier2_dlls.py --repo-root . --out-dir build/m73-tier2-dlls
+              bash tools/fetch_m44_grub.sh \
+                --prefix /workspace/third_party/grub-2.14-prefix \
+                --cache-dir /workspace/third_party/grub-2.14-dist
+              export PATH="/workspace/third_party/grub-2.14-prefix/bin:$PATH"
+              make -j4 ARCH=amd64 all
               python3 -B tools/build_release_bundle.py \
-                --out-dir build/m73-rc \
-                --grub-prefix /opt/grub-2.14 \
-                --source-date-epoch 1796515200
-              python3 -B tools/m48_wine_pe64/build_wine_dlls.py \
-                --wine-src third_party/upstream/wine-10.0 \
-                --out-dir build/m73-wine-dlls
-              python3 -B tools/m49_qt/build_tier2_dlls.py \
-                --out-dir build/m73-tier2-dlls
+                --repo-root . \
+                --build-dir build/amd64 \
+                --out-dir "build/m73-rc/release-v${VER}"
+              python3 -B tools/verify_dll_contracts.py --disk-template "build/m73-rc/release-v${VER}/apex-os-v${VER}-disk-template.img"
             '
 
       - name: Run Dual-Backend (BGA & virtio-gpu 2D) M73 UX + WO 6 Crash-Recovery Qualification

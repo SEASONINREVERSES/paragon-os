@@ -947,11 +947,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Pre-fetch & verify declared upstream inputs
-        run: |
-          set -euo pipefail
-          python3 tools/fetch_upstream_sources.py --all --cache-dir .cache/grub-upstream
-
       - name: Build Wine & Tier 2 DLLs in offline WO7 container
         run: |
           set -euo pipefail
@@ -960,12 +955,12 @@ jobs:
           docker pull "${BUILD_CONTAINER}"
           mkdir -p build/rc-m73-wine-dlls build/rc-m73-tier2-dlls
           docker run --rm --network=none \
-            -v "${{ github.workspace }}:/workspace" \
+            -v "$PWD:/workspace" \
             -w /workspace \
             "${BUILD_CONTAINER}" \
             bash -euo pipefail -c '
-              python3 -B tools/m48_wine_pe64/build_wine_dlls.py --wine-src third_party/upstream/wine-10.0 --out-dir build/rc-m73-wine-dlls
-              python3 -B tools/m49_qt/build_tier2_dlls.py --out-dir build/rc-m73-tier2-dlls
+              python3 -B tools/m48_wine/build_wine_dlls.py --repo-root . --out-dir build/rc-m73-wine-dlls
+              python3 -B tools/m49_qt/build_tier2_dlls.py --repo-root . --out-dir build/rc-m73-tier2-dlls
             '
 
       - name: Run M73 Dual-Backend UX & WO 6 Crash-Recovery Gate on exact immutable RC bundle

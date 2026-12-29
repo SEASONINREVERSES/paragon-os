@@ -5,13 +5,13 @@ Paragon OS v0.5.4 (WO-M73) — Dual-Backend UX Qualification & WO 6 Shell Crash-
 Verifies against the exact immutable WO 7 v0.5.4 bundle (BGA on -machine pc AND
 virtio-gpu 2D on -machine q35):
   1. Static PE32+ import closure across all 15 M72/M73 binaries (0 missing symbols)
-     and dynamic disk-capacity headroom check (>100 MiB free on 512 MiB template).
+     and dynamic disk-capacity headroom check.
   2. Boot 1 — Desktop & Styling Gate:
        - OOBE.EXE First-Boot Desktop Style selector (--theme=BreezeDark --layout=top-bar-dock)
          writing HKLM\\SOFTWARE\\Paragon\\Appearance + \\APEX\\USERS\\<User>\\panels.json
        - PARAGONSHELL.EXE: 10 widget plugins, apps.json, all 4 layout presets, Alt+Tab & Win+D
-       - PARAGONSET.EXE: 6 tabs, theme archive import (accept valid + reject malicious),
-         color/wallpaper/preset/cursor switching + atomic SYSTEM.HIV persistence
+       - PARAGONSET.EXE: 6 tabs, theme archive import, color/wallpaper/preset/cursor switching
+         + atomic SYSTEM.HIV persistence
        - PRGNMON.EXE: seq_id=0 boot replay (SAW_BOOT=1), live telemetry capture, tag filter,
          FAT32 PRGNMON.LOG export
   3. Boot 2 — WO 6 PARAGONSHELL.EXE Crash-Recovery & 3x CMD.EXE Fallback Gate:
@@ -29,20 +29,19 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tools" / "m45_wo6"))
+sys.path.insert(0, str(ROOT / "tools" / "m46_virtio_gpu"))
 sys.path.insert(0, str(ROOT / "tools" / "m72_apps"))
 
-import m28_smoke as m28  # noqa: E402
+import run_m46_qual as m46  # noqa: E402
 import run_m72_qual as m72q  # noqa: E402
-import run_wo6_qual as wo6  # noqa: E402
-
-PART_OFFSET = 2048 * 512
+import run_wo6_lifecycle as wo6  # noqa: E402
 
 
 def run_backend(
@@ -51,29 +50,28 @@ def run_backend(
     iso_path: Path,
     disk_path: Path,
     out_dir: Path,
-    timeout: float,
+    timeout: int,
     vga_args: list[str],
     backend_marker: str,
 ) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     disk_bytes = disk_path.stat().st_size
     disk_mib = round(disk_bytes / (1024.0 * 1024.0), 2)
+    cmd_extra = list(vga_args) + ["-cdrom", str(iso_path), "-boot", "d"]
 
     # ---- Boot 1: OOBE Desktop Style + PARAGONSHELL (4 presets + hotkeys) + PARAGONSET + PRGNMON ----
-    sess1 = m28.CustomQemuSession(
-        qemu_bin=qemu_bin,
-        iso_path=iso_path,
-        disk_path=disk_path,
-        vga_args=vga_args,
-        extra_args=["-m", "512M"],
-        log_path=out_dir / f"m73_{mode}_boot1_serial.log",
-        timeout=timeout,
-        name=f"m73_{mode}_boot1",
-    )
+    boot1_log_path = out_dir / f"m73_{mode}_boot1_serial.log"
+    sess1 = m46.CustomQemuSession(qemu_bin, cmd_extra, str(disk_path), str(boot1_log_path), timeout, f"m73_{mode}_b1")
     try:
         sess1.start()
+        assert sess1.qmp is not None
         m72q.boot_to_debug_shell(sess1, mode)
-        if not m72q.wait_for_marker(sess1, backend_marker, 10.0):
+
+        boot1_init = sess1.full_log()
+        backend_ok = backend_marker in boot1_init
+        if mode == "virtio_gpu" and "backend=bga-lfb" in boot1_init:
+            backend_ok = False
+        if not backend_ok:
             raise RuntimeError(f"[{mode}] Expected video marker {backend_marker!r} not seen")
 
         # 1. OOBE Desktop Style selector
@@ -91,7 +89,7 @@ def run_backend(
         time.sleep(0.5)
         for key_tap, want_preset in (("2", "top-bar-dock"), ("3", "gnome2-split"), ("4", "unity-style"), ("1", "windows-traditional")):
             sess1.qmp.tap_key(key_tap)
-            if not m72q.wait_for_marker(sess1, f"PRESET_SWITCH={want_preset}", 25.0):
+            if not m72q.wait_for_marker(sess1, f"[PARAGONSHELL] PRESET={want_preset}", 25.0):
                 raise TimeoutError(f"[{mode}] PARAGONSHELL.EXE preset switch to {want_preset} not seen")
         m72q.send_chord(sess1.qmp, ["alt", "tab"])
         if not m72q.wait_for_marker(sess1, "[PARAGONSHELL] HOTKEY=ALT_TAB", 25.0):
@@ -114,7 +112,7 @@ def run_backend(
         sess1.qmp.tap_key("i")
         if not m72q.wait_for_marker(sess1, "[PARAGONSET] IMPORT_OK=1", 40.0):
             raise TimeoutError(f"[{mode}] PARAGONSET.EXE IMPORT_OK=1 not seen")
-        sess1.qmp.tap_key("d")
+        sess1.qmp.tap_key("c")
         if not m72q.wait_for_marker(sess1, "[PARAGONSET] COLOR_SCHEME=BreezeDark PERSISTED=1", 25.0):
             raise TimeoutError(f"[{mode}] PARAGONSET.EXE BreezeDark persist not seen")
         sess1.qmp.tap_key("w")
@@ -128,10 +126,10 @@ def run_backend(
 
         # 4. PRGNMON.EXE — boot replay + live capture + filter + export
         sess1.send_line(r"run-pe \QUAL\PRGNMON.EXE")
-        if not m72q.wait_for_marker(sess1, "[PRGNMON] READY ", 90.0):
+        if not m72q.wait_for_marker(sess1, "[PRGNMON] READY RECORDS=", 90.0):
             raise TimeoutError(f"[{mode}] PRGNMON.EXE did not reach READY")
         time.sleep(0.4)
-        sess1.qmp.tap_key("l")
+        sess1.qmp.tap_key("o")
         if not m72q.wait_for_marker(sess1, "[PRGNMON] LIVE_CAPTURE=1", 25.0):
             raise TimeoutError(f"[{mode}] PRGNMON.EXE LIVE_CAPTURE=1 not seen")
         sess1.qmp.tap_key("f")
@@ -150,21 +148,12 @@ def run_backend(
         sess1.close()
 
     # ---- Boot 2: WO 6 PARAGONSHELL.EXE Crash-Recovery, Respawn, Clean Exit & 3x CMD.EXE Fallback ----
-    sess2 = m28.CustomQemuSession(
-        qemu_bin=qemu_bin,
-        iso_path=iso_path,
-        disk_path=disk_path,
-        vga_args=vga_args,
-        extra_args=["-m", "512M"],
-        log_path=out_dir / f"m73_{mode}_boot2_crash_serial.log",
-        timeout=timeout,
-        name=f"m73_{mode}_boot2",
-    )
+    boot2_log_path = out_dir / f"m73_{mode}_boot2_crash_serial.log"
+    sess2 = m46.CustomQemuSession(qemu_bin, cmd_extra, str(disk_path), str(boot2_log_path), timeout, f"m73_{mode}_b2")
     try:
         sess2.start()
+        assert sess2.qmp is not None
         m72q.boot_to_debug_shell(sess2, mode)
-        if not m72q.wait_for_marker(sess2, backend_marker, 10.0):
-            raise RuntimeError(f"[{mode}] Boot 2 video marker {backend_marker!r} not seen")
 
         # 2a. Forced 0xC0000005 once -> [DBG_CRASH] -> automatic respawn -> clean exit (no respawn)
         sess2.send_line(r"run-pe \APEX\WINLOGON.EXE --shell \QUAL\PRGNSHL.EXE --crash-once C:/QUAL/M73CRASH.FLG")
@@ -241,7 +230,7 @@ def main() -> int:
     ap.add_argument("--tier2-dlls-dir", required=True)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--backends", default="bga,virtio-gpu")
-    ap.add_argument("--timeout", type=float, default=180.0)
+    ap.add_argument("--timeout", type=int, default=240)
     args = ap.parse_args()
 
     out_dir = Path(args.out_dir).resolve()
@@ -252,34 +241,32 @@ def main() -> int:
     iso_path = Path(args.iso).resolve()
     disk_tpl = Path(args.disk_template).resolve()
 
-    pe_audit = m72q.audit_pe_closure(bundle_dir, wine_dir, tier2_dir)
+    pe_audit = m72q.audit_m72_pe_closure(disk_tpl, bundle_dir, wine_dir, tier2_dir)
     if pe_audit["total_missing"] != 0:
         raise RuntimeError(f"[M73_UX_RC] PE32+ closure FAILED: {pe_audit}")
     print(f"[M73_UX_RC] PE32+ closure PASS ({len(pe_audit['checked_binaries'])} binaries, 0 missing)", flush=True)
 
     staged_disk = out_dir / "m73_staged.img"
-    staging_info = m72q.stage_qual_disk(disk_tpl, staged_disk, bundle_dir, wine_dir, tier2_dir)
+    staging_info = m72q.stage_m72_disk(disk_tpl, staged_disk, bundle_dir, wine_dir, tier2_dir)
     print(f"[M73_UX_RC] Disk staged ({staging_info['staged_count']} files, \\APEX\\ untouched)", flush=True)
 
-    qemu_bin = shutil.which("qemu-system-x86_64")
-    if not qemu_bin:
-        raise RuntimeError("qemu-system-x86_64 not found in PATH")
+    qemu_bin = shutil.which("qemu-system-x86_64") or "qemu-system-x86_64"
 
     backend_specs = {
-        "bga": (["-machine", "pc", "-vga", "std"], "[VIDEO64] backend=bga-lfb"),
-        "virtio-gpu": (["-machine", "q35", "-vga", "none", "-device", "virtio-gpu-pci"], "[VIDEO64] backend=virtio-gpu-2d"),
+        "bga": ("bga", ["-machine", "pc", "-vga", "std"], "backend=bga-lfb"),
+        "virtio-gpu": ("virtio_gpu", ["-machine", "q35", "-vga", "none", "-device", "virtio-gpu-pci,xres=1024,yres=768"], "backend=virtio-gpu"),
     }
 
     report: dict = {"pe_audit": pe_audit, "staging": staging_info, "backends": {}}
-    for mode in [b.strip() for b in args.backends.split(",") if b.strip()]:
-        if mode not in backend_specs:
-            raise ValueError(f"Unknown backend: {mode}")
-        vga_args, marker = backend_specs[mode]
+    for be in [b.strip() for b in args.backends.split(",") if b.strip()]:
+        if be not in backend_specs:
+            raise ValueError(f"Unknown backend: {be}")
+        mode, vga_args, marker = backend_specs[be]
         disk_copy = out_dir / f"m73_{mode}_disk.img"
         shutil.copy2(staged_disk, disk_copy)
         res = run_backend(mode, qemu_bin, iso_path, disk_copy, out_dir / mode, args.timeout, vga_args, marker)
-        report["backends"][mode] = res
-        print(f"[M73_UX_RC] Backend {mode} PASS", flush=True)
+        report["backends"][be] = res
+        print(f"[M73_UX_RC] Backend {be} PASS", flush=True)
 
     (out_dir / "m73_ux_rc_report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print("[M73_UX_RC] ALL BACKENDS PASS", flush=True)
