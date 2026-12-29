@@ -629,6 +629,39 @@ public:
                 ev.type = PARAGON_EVT_WINDOW_REDRAW;
                 broadcastEvent(ev);
             }
+        } else if (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN) {
+            bool altDown   = ((msg->lParam & 0x20000000L) != 0) || ((GetKeyState(VK_MENU) & 0x8000) != 0);
+            bool ctrlDown  = ((GetKeyState(VK_CONTROL) & 0x8000) != 0);
+            bool shiftDown = ((GetKeyState(VK_SHIFT) & 0x8000) != 0);
+            bool winDown   = ((GetKeyState(VK_LWIN) & 0x8000) != 0) || ((GetKeyState(VK_RWIN) & 0x8000) != 0);
+            if (msg->wParam == VK_TAB && altDown) {
+                m_mruIndex = (m_mruIndex + 1) % 2;
+                ParagonShellEvent ev;
+                ev.type = PARAGON_EVT_WINDOW_ACTIVATED;
+                ev.hwnd = (m_mruIndex == 0) ? 0x1001ULL : 0x1002ULL;
+                ev.title = (m_mruIndex == 0) ? QStringLiteral("Paragon Explorer") : QStringLiteral("Paragon Terminal");
+                broadcastEvent(ev);
+                shellLog(QStringLiteral("[PARAGONSHELL] HOTKEY=ALT_TAB ACTIVE=%1").arg(ev.title));
+                return true;
+            }
+            if (msg->wParam == 'D' && winDown) {
+                toggleShowDesktop();
+                shellLog(QStringLiteral("[PARAGONSHELL] HOTKEY=WIN_D SHOW_DESKTOP=%1").arg(m_desktopShown ? 1 : 0));
+                return true;
+            }
+            if (msg->wParam == VK_LWIN || (msg->wParam == VK_ESCAPE && ctrlDown && !shiftDown)) {
+                shellLog(QStringLiteral("[PARAGONSHELL] HOTKEY=LAUNCHER"));
+                return true;
+            }
+            if (msg->wParam == VK_ESCAPE && ctrlDown && shiftDown) {
+                shellLog(QStringLiteral("[PARAGONSHELL] HOTKEY=CTRL_SHIFT_ESC"));
+                if (QFile::exists(QStringLiteral("\\APEX\\PRGNMON.EXE"))) {
+                    launchApp(QStringLiteral("\\APEX\\PRGNMON.EXE"), QString());
+                } else {
+                    launchApp(QStringLiteral("\\APEX\\APEXTMGR.EXE"), QString());
+                }
+                return true;
+            }
         }
 #else
         (void)message;
