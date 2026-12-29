@@ -1700,7 +1700,6 @@ static void u32_charq_remove_at(uint32_t k) {
 
 static void u32_dispatch_getmsg_hooks(uint64_t remove_flag, MSG64 *lpMsg);
 
-__attribute__((ms_abi))
 static uint8_t g_KeyState[256];
 
 static void u32_update_key_state(uint32_t msg, uint64_t wParam, uint64_t rawLParam) {
@@ -1720,6 +1719,7 @@ static void u32_update_key_state(uint32_t msg, uint64_t wParam, uint64_t rawLPar
     }
 }
 
+__attribute__((ms_abi))
 int32_t PeekMessageW(MSG64 *lpMsg, void *hWnd, uint32_t wMsgFilterMin, uint32_t wMsgFilterMax, uint32_t wRemoveMsg) {
     if (!lpMsg) { u32_set_last_error(U32_ERR_INVALID_PARAMETER); return 0; }
     if (g_QuitPosted) {
