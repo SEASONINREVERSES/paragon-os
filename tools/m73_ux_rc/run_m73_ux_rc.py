@@ -189,8 +189,9 @@ def run_backend(
         sess2.qmp.tap_key("esc")
         if not m72q.wait_for_marker(sess2, "[PRGNMON] CLEAN_EXIT=0", 30.0):
             raise TimeoutError(f"[{mode}] Post-recovery PRGNMON.EXE CLEAN_EXIT=0 not seen")
-        sess2.wait_for("[QUAL64] path=\\QUAL\\PRGNMON.EXE", timeout=25.0)
+        sess2.wait_for("[QUAL64_STATS] path=\\QUAL\\PRGNMON.EXE", timeout=25.0)
         sess2.wait_for("apex64-krnl>", timeout=30.0)
+        time.sleep(0.5)
 
         boot2_log = sess2.full_log()
         wo6_stats = wo6.extract_last_qual_stats(boot2_log)
