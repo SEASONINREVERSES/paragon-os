@@ -2,8 +2,8 @@
   "schema_version": "1.0.0",
   "project": "Apex OS / Ape X",
   "project_license": "MIT",
-  "milestone": "M51",
-  "updated_utc": "2026-12-20T07:30:00Z",
+  "milestone": "M70",
+  "updated_utc": "2026-12-27T15:45:00Z",
   "reactos_pin": {
     "repository": "https://github.com/reactos/reactos",
     "revision": "9425bc517909906e8299c99653e2558c618a48bd",
@@ -219,6 +219,84 @@
       "delta_doc": "none (unmodified official Qt 5.15.2 win64_mingw81 binaries fetched via aqtinstall; dynamically linked under \\APEX\\QT5\\)",
       "sha256": null,
       "copying_lgpl3_sha256": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118"
+    },
+    {
+      "id": "qt5-svg",
+      "name": "Qt 5.15.2 QtSvg Runtime (Qt5Svg.dll, imageformats/qsvg.dll, iconengines/qsvgicon.dll)",
+      "target_milestone": "M70",
+      "upstream_repo": "https://code.qt.io/cgit/qt/qtsvg.git",
+      "revision": "v5.15.2",
+      "version_tag": "5.15.2-win64_mingw81",
+      "upstream_paths": [
+        "Qt5Svg.dll",
+        "plugins/imageformats/qsvg.dll",
+        "plugins/iconengines/qsvgicon.dll"
+      ],
+      "original_provenance": "The Qt Company / Qt Project",
+      "license_spdx": "LGPL-3.0-only",
+      "license_audit_status": "VERIFIED",
+      "decision": "import",
+      "imported": true,
+      "modified": false,
+      "distribution_obligation": "Dynamically linked Ring 3 PE32+ DLLs under \\APEX\\QT5\\ matching pinned ICU-free Qt 5.15.2 win64_mingw81 ABI; ship COPYING.LGPL-3.0, THIRD_PARTY_LICENSES.md, and preserve relinking.",
+      "notice_files": [
+        "THIRD_PARTY_LICENSES.md",
+        "COPYING.LGPL-3.0"
+      ],
+      "delta_doc": "none (unmodified official ICU-free Qt 5.15.2 win64_mingw81 binaries)",
+      "sha256": null
+    },
+    {
+      "id": "kde-breeze-kstyle",
+      "name": "KDE Plasma Breeze 5.27.11 kstyle QStylePlugin (\\APEX\\QT5\\styles\\breeze.dll)",
+      "target_milestone": "M70",
+      "upstream_repo": "https://invent.kde.org/plasma/breeze",
+      "revision": "e0174c02cee9aa6f1b73aac18bb8a6331e17c1f2",
+      "version_tag": "v5.27.11",
+      "upstream_paths": [
+        "breeze-5.27.11.tar.xz",
+        "kstyle/",
+        "libbreezecommon/"
+      ],
+      "original_provenance": "KDE Community (plasma/breeze)",
+      "license_spdx": "GPL-2.0-or-later",
+      "license_audit_status": "VERIFIED",
+      "decision": "import",
+      "imported": true,
+      "modified": false,
+      "distribution_obligation": "Strict MIT/GPL fencing: compiled exclusively as an isolated runtime QStylePlugin DLL (\\APEX\\QT5\\styles\\breeze.dll) with kdecoration, X11/xcb, KWindowSystem, QtQuick, and D-Bus disabled via MIT compatibility shims (third_party/breeze/shim/). Ship COPYING.GPL-3.0, THIRD_PARTY_LICENSES.md, and m70-breeze-5.27.11-corresponding-source.tar.gz.",
+      "notice_files": [
+        "THIRD_PARTY_LICENSES.md",
+        "COPYING.GPL-3.0"
+      ],
+      "delta_doc": "none (unmodified upstream kstyle/ and libbreezecommon/ built with external MIT shim headers in third_party/breeze/shim/)",
+      "sha256": "14756a2fe5bc3db11ca954ff0df9b98e8d78ada4b231111780c42ee627dd4cab"
+    },
+    {
+      "id": "kde-breeze-icons",
+      "name": "KDE Breeze Icons 5.116.0 (Curated <= 8 MiB FAT32-Flattened Light + Dark Subset)",
+      "target_milestone": "M70",
+      "upstream_repo": "https://invent.kde.org/frameworks/breeze-icons",
+      "revision": "433620b2c3523aa57e68ead5056492af3720341a",
+      "version_tag": "v5.116.0",
+      "upstream_paths": [
+        "breeze-icons-5.116.0.tar.xz",
+        "icons/",
+        "icons-dark/"
+      ],
+      "original_provenance": "KDE Community (frameworks/breeze-icons)",
+      "license_spdx": "LGPL-3.0-or-later",
+      "license_audit_status": "VERIFIED",
+      "decision": "import",
+      "imported": true,
+      "modified": false,
+      "distribution_obligation": "Retain COPYING.LIB / COPYING-ICONS and THIRD_PARTY_LICENSES.md; curated offline subset staged deterministically by tools/m70_qt_style/stage_breeze_icons.py with POSIX symlinks flattened into aliases.map.",
+      "notice_files": [
+        "THIRD_PARTY_LICENSES.md",
+        "COPYING.LGPL-3.0"
+      ],
+      "delta_doc": "none (unmodified upstream SVG icon assets curated to <= 8 MiB with FAT32 symlink flattening)",
+      "sha256": "bd41fad0135606ce0a00a395aaf88cb0a7989f998cfb44cd6e0b777fb75bf3d2"
     }
   ],
   "candidates": [

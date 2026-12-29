@@ -1,0 +1,80 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef PARAGON_SHIM_KSHAREDCONFIG_H
+#define PARAGON_SHIM_KSHAREDCONFIG_H
+
+#include <QColor>
+#include <QExplicitlySharedDataPointer>
+#include <QObject>
+#include <QSharedData>
+#include <QString>
+#include <QVariant>
+
+class KConfigGroup;
+
+class KConfig {
+public:
+    enum OpenFlag {
+        IncludeGlobals = 0x01,
+        CascadeConfig = 0x02,
+        SimpleConfig = 0x00,
+        NoCascade = IncludeGlobals,
+        NoGlobals = CascadeConfig,
+        FullConfig = IncludeGlobals | CascadeConfig
+    };
+    Q_DECLARE_FLAGS(OpenFlags, OpenFlag)
+
+    KConfig(const QString &file = QString(), OpenFlags mode = FullConfig) {
+        Q_UNUSED(file);
+        Q_UNUSED(mode);
+    }
+    virtual ~KConfig() = default;
+
+    void reparseConfiguration() {}
+    bool hasGroup(const QString &) const { return false; }
+    bool hasGroup(const char *) const { return false; }
+    KConfigGroup group(const QString &name);
+    KConfigGroup group(const char *name);
+};
+
+class KSharedConfig : public KConfig, public QSharedData {
+public:
+    typedef QExplicitlySharedDataPointer<KSharedConfig> Ptr;
+
+    static Ptr openConfig(const QString &fileName = QString(),
+                          OpenFlags mode = FullConfig) {
+        Q_UNUSED(fileName);
+        Q_UNUSED(mode);
+        return Ptr(new KSharedConfig());
+    }
+};
+
+typedef KSharedConfig::Ptr KSharedConfigPtr;
+
+class KConfigGroup {
+public:
+    KConfigGroup() = default;
+    KConfigGroup(const KSharedConfig::Ptr &, const QString &) {}
+    KConfigGroup(const KSharedConfig::Ptr &, const char *) {}
+    KConfigGroup(KConfig *, const QString &) {}
+    KConfigGroup(KConfig *, const char *) {}
+
+    bool exists() const { return false; }
+    bool isValid() const { return false; }
+    bool hasKey(const QString &) const { return false; }
+    bool hasKey(const char *) const { return false; }
+
+    template <typename T>
+    T readEntry(const QString &, const T &aDefault) const { return aDefault; }
+    template <typename T>
+    T readEntry(const char *, const T &aDefault) const { return aDefault; }
+    QString readEntry(const QString &, const QString &aDefault = QString()) const { return aDefault; }
+    QString readEntry(const char *, const QString &aDefault = QString()) const { return aDefault; }
+    QString readEntry(const char *, const char *aDefault) const { return QString::fromUtf8(aDefault); }
+    QColor readEntry(const QString &, const QColor &aDefault) const { return aDefault; }
+    QColor readEntry(const char *, const QColor &aDefault) const { return aDefault; }
+};
+
+inline KConfigGroup KConfig::group(const QString &name) { return KConfigGroup(this, name); }
+inline KConfigGroup KConfig::group(const char *name) { return KConfigGroup(this, name); }
+
+#endif /* PARAGON_SHIM_KSHAREDCONFIG_H */

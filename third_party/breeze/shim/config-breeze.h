@@ -1,0 +1,12 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef CONFIG_BREEZE_H
+#define CONFIG_BREEZE_H
+
+#define BREEZE_HAVE_KSTYLE 0
+#define BREEZE_HAVE_QTX11EXTRAS 0
+#define BREEZE_HAVE_QTQUICK 0
+#define BREEZE_HAVE_KWAYLAND 0
+#define BREEZE_USE_KDE4 0
+#define HAVE_XCB 0
+
+#endif /* CONFIG_BREEZE_H */

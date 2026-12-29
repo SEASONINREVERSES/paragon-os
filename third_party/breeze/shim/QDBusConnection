@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef PARAGON_SHIM_QDBUSCONNECTION_H
+#define PARAGON_SHIM_QDBUSCONNECTION_H
+
+#include <QObject>
+#include <QString>
+
+class QDBusConnection {
+public:
+    static QDBusConnection sessionBus() { return QDBusConnection(); }
+    bool connect(const QString &service,
+                 const QString &path,
+                 const QString &interface,
+                 const QString &name,
+                 QObject *receiver,
+                 const char *slot) {
+        Q_UNUSED(service);
+        Q_UNUSED(path);
+        Q_UNUSED(interface);
+        Q_UNUSED(name);
+        Q_UNUSED(receiver);
+        Q_UNUSED(slot);
+        return false;
+    }
+};
+
+#endif /* PARAGON_SHIM_QDBUSCONNECTION_H */

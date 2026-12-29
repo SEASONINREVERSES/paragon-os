@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef PARAGON_SHIM_KWINDOWSYSTEM_H
+#define PARAGON_SHIM_KWINDOWSYSTEM_H
+
+#include <QObject>
+#include <QWindow>
+
+class KWindowSystem : public QObject {
+    Q_OBJECT
+public:
+    static KWindowSystem *self() {
+        static KWindowSystem inst;
+        return &inst;
+    }
+    static bool isPlatformX11() { return false; }
+    static bool isPlatformWayland() { return false; }
+    static bool compositingActive() { return false; }
+
+Q_SIGNALS:
+    void compositingChanged(bool enabled);
+
+private:
+    KWindowSystem() = default;
+};
+
+#endif /* PARAGON_SHIM_KWINDOWSYSTEM_H */

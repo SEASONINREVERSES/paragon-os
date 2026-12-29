@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef PARAGON_SHIM_KSTATEFULBRUSH_H
+#define PARAGON_SHIM_KSTATEFULBRUSH_H
+
+#include <KColorScheme>
+#include <QBrush>
+#include <QPalette>
+#include <QWidget>
+
+class KStatefulBrush {
+public:
+    KStatefulBrush() = default;
+    KStatefulBrush(KColorScheme::ColorSet set,
+                   KColorScheme::DecorationRole role,
+                   KSharedConfig::Ptr config = KSharedConfig::Ptr())
+        : m_kind(KindDecoration), m_set(set), m_dec(role) {
+        Q_UNUSED(config);
+    }
+    KStatefulBrush(KColorScheme::ColorSet set,
+                   KColorScheme::ForegroundRole role,
+                   KSharedConfig::Ptr config = KSharedConfig::Ptr())
+        : m_kind(KindForeground), m_set(set), m_fg(role) {
+        Q_UNUSED(config);
+    }
+    KStatefulBrush(KColorScheme::ColorSet set,
+                   KColorScheme::BackgroundRole role,
+                   KSharedConfig::Ptr config = KSharedConfig::Ptr())
+        : m_kind(KindBackground), m_set(set), m_bg(role) {
+        Q_UNUSED(config);
+    }
+
+    QBrush brush(QPalette::ColorGroup state) const {
+        KColorScheme cs(state, m_set);
+        if (m_kind == KindDecoration) return cs.decoration(m_dec);
+        if (m_kind == KindForeground) return cs.foreground(m_fg);
+        if (m_kind == KindBackground) return cs.background(m_bg);
+        return QBrush();
+    }
+
+    QBrush brush(const QPalette &pal) const {
+        if (m_kind == KindDecoration) {
+            return pal.brush(QPalette::Highlight);
+        }
+        if (m_kind == KindForeground) {
+            if (m_fg == KColorScheme::NegativeText) return QBrush(QColor(218, 68, 83));
+            if (m_fg == KColorScheme::NeutralText)  return QBrush(QColor(246, 116, 0));
+            if (m_fg == KColorScheme::PositiveText) return QBrush(QColor(39, 174, 96));
+            return pal.brush(QPalette::WindowText);
+        }
+        return pal.brush(QPalette::Window);
+    }
+
+    QBrush brush(const QWidget *w) const {
+        return w ? brush(w->palette()) : brush(QPalette::Active);
+    }
+
+private:
+    enum Kind { KindNone, KindDecoration, KindForeground, KindBackground };
+    Kind m_kind = KindNone;
+    KColorScheme::ColorSet m_set = KColorScheme::View;
+    KColorScheme::DecorationRole m_dec = KColorScheme::FocusColor;
+    KColorScheme::ForegroundRole m_fg = KColorScheme::NormalText;
+    KColorScheme::BackgroundRole m_bg = KColorScheme::NormalBackground;
+};
+
+#endif /* PARAGON_SHIM_KSTATEFULBRUSH_H */

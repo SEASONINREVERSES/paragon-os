@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef PARAGON_SHIM_KWINDOWSHADOW_H
+#define PARAGON_SHIM_KWINDOWSHADOW_H
+
+#include <QImage>
+#include <QMargins>
+#include <QObject>
+#include <QSharedPointer>
+#include <QWindow>
+
+class KWindowShadowTile {
+public:
+    typedef QSharedPointer<KWindowShadowTile> Ptr;
+    void setImage(const QImage &img) { m_img = img; }
+    QImage image() const { return m_img; }
+    bool isCreated() const { return false; }
+    bool create() { return false; }
+
+private:
+    QImage m_img;
+};
+
+class KWindowShadow : public QObject {
+    Q_OBJECT
+public:
+    explicit KWindowShadow(QObject *parent = nullptr) : QObject(parent) {}
+    void setWindow(QWindow *w) { Q_UNUSED(w); }
+    void setPadding(const QMargins &m) { Q_UNUSED(m); }
+    void setTopTile(const KWindowShadowTile::Ptr &) {}
+    void setTopRightTile(const KWindowShadowTile::Ptr &) {}
+    void setRightTile(const KWindowShadowTile::Ptr &) {}
+    void setBottomRightTile(const KWindowShadowTile::Ptr &) {}
+    void setBottomTile(const KWindowShadowTile::Ptr &) {}
+    void setBottomLeftTile(const KWindowShadowTile::Ptr &) {}
+    void setLeftTile(const KWindowShadowTile::Ptr &) {}
+    void setTopLeftTile(const KWindowShadowTile::Ptr &) {}
+    bool isCreated() const { return false; }
+    bool create() { return false; }
+    void destroy() {}
+};
+
+#endif /* PARAGON_SHIM_KWINDOWSHADOW_H */
