@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "preset": "windows-traditional",
+  "panels": [
+    {
+      "id": "bottom-taskbar",
+      "edge": "bottom",
+      "style": "full-width",
+      "thickness": 40,
+      "margin_px": 0,
+      "max_span_pct": 100,
+      "enabled": true,
+      "widgets": [
+        {"id": "app-launcher", "mode": "default", "size_px": 0},
+        {"id": "taskbar", "mode": "classic", "size_px": 0},
+        {"id": "spacer", "mode": "expanding", "size_px": 0},
+        {"id": "system-tray", "mode": "default", "size_px": 0},
+        {"id": "usb-eject", "mode": "default", "size_px": 0},
+        {"id": "net-status", "mode": "default", "size_px": 0},
+        {"id": "clock-calendar", "mode": "default", "size_px": 0}
+      ]
+    }
+  ]
+}

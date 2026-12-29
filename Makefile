@@ -196,6 +196,7 @@ $(HOST_M69TEST): tools/host_m69test.c windows/core/paragon_deco.c lib/paragon_th
 	@echo "[HOST STAGE 1 OK] Built native host_klog_fbcon_test (Rev 4 klog64 + fbcon + MDMP 16 KiB tail)"
 
 HOST_M70TEST := $(HOST_DIR)/host_m70test
+HOST_M71TEST := $(HOST_DIR)/host_m71test
 $(HOST_M70TEST): tools/host_m70test.cpp lib/paragon_theme/colors_parser.c lib/paragon_theme/svg_tint.cpp public/include/paragon_colors.h public/include/paragon_svg_tint.h assets/themes/colors/BreezeLight.colors assets/themes/colors/BreezeDark.colors
 	@mkdir -p $(HOST_DIR)
 	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -O2 -Ipublic/include -c lib/paragon_theme/colors_parser.c -o $(HOST_DIR)/m70_colors_parser.o
@@ -206,8 +207,15 @@ $(HOST_M47UNW): tools/host_m47_unwtest.c public/include/apex_seh_x64.h
 	$(HOST_CC) $(HOST_CFLAGS) -DAPEX_HOST_BUILD tools/host_m47_unwtest.c -o $@
 	@echo "[HOST STAGE 1 OK] Built native host_m47_unwtest (M47-5 x64 .pdata & UNWIND_INFO Virtual Unwind)"
 
+$(HOST_M71TEST): tools/host_m71test.c lib/paragon_shell/panels_config.c public/include/paragon_panels.h
+	@mkdir -p $(HOST_DIR)
+	$(HOST_CC) -std=c11 -Wall -Wextra -Werror -O2 -Ipublic/include lib/paragon_shell/panels_config.c tools/host_m71test.c -o $@
+
 host-m70-check: $(HOST_M70TEST)
 	$(HOST_M70TEST)
+
+host-m71-check: $(HOST_M71TEST)
+	$(HOST_M71TEST)
 
 host-check: $(HOST_TOOLS) $(HOST_KLOG_FBCON) $(HOST_M69TEST)
 	$(HOST_TJFUTIL) --self-test
