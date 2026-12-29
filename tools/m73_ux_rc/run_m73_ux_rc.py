@@ -176,7 +176,7 @@ def run_backend(
         sess2.wait_for("apex64-krnl>", timeout=30.0)
 
         # 2c. Verify KLOG.EXE --boot runs cleanly after crash-recovery fallback
-        sess2.send_line("klog-exec --boot")
+        sess2.send_line("klog-exec --boot --tag BOOT64,MM64")
         if not m72q.wait_for_marker(sess2, "[KLOG] DONE", 30.0):
             raise TimeoutError(f"[{mode}] KLOG.EXE --boot DONE marker not seen")
         sess2.wait_for("apex64-krnl>", timeout=30.0)
