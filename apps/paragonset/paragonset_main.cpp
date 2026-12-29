@@ -17,7 +17,6 @@
 #include "paragon_archive.h"
 #include "paragon_colors.h"
 #include "paragon_panels.h"
-#include "paragon_xcursor.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
