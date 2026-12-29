@@ -75,7 +75,7 @@ def run_backend(
             raise RuntimeError(f"[{mode}] Expected video marker {backend_marker!r} not seen")
 
         # 1. OOBE Desktop Style selector
-        sess1.send_line(r"winlogon --shell \APEX\OOBE.EXE --host=PARAGON-M73 --user=M73USER --res=800x600 --tz=UTC-8 --theme=BreezeDark --layout=top-bar-dock")
+        sess1.send_line(r"winlogon --shell \APEX\OOBE.EXE --user=M73USER --theme=BreezeDark --layout=top-bar-dock")
         if not m72q.wait_for_marker(sess1, "[OOBE] STEP=3B_DESKTOP_STYLE theme=BreezeDark layout=top-bar-dock panels_json=1", 45.0):
             raise TimeoutError(f"[{mode}] OOBE Desktop Style selector marker not seen")
         if not m72q.wait_for_marker(sess1, "[OOBE] COMPLETE user=M73USER", 30.0):
