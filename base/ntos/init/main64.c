@@ -34,6 +34,7 @@
 #include "apex_m67.h"
 #include "apex_m68.h"
 #include "apex_m69.h"
+#include "apex_m74_swar.h"
 #include "paragon_xcursor.h"
 #include "apex_klog.h"
 #include "apex_fbcon.h"
@@ -78,6 +79,64 @@ static ULONG            g_BootResW64 = 800U;
 static ULONG            g_BootResH64 = 600U;
 static char             g_BootCmdline64[256];
 static ULONG            g_ReleaseMissingCount64 = 0U;
+
+
+/* Milestone 74 (v0.5.5): Ring 0 SWAR & Dirty-Rect Coalescing Helpers */
+static inline uint64_t m74_rdtsc(void) {
+    uint32_t lo = 0U, hi = 0U;
+    __asm__ __volatile__ ("rdtsc" : "=a"(lo), "=d"(hi));
+    return ((uint64_t)hi << 32) | (uint64_t)lo;
+}
+
+static uint32_t m74_hash_region(const uint32_t *fb, int32_t stride, int32_t x0, int32_t y0, int32_t w, int32_t h) {
+    uint32_t hval = 2166136261U;
+    for (int32_t y = 0; y < h; ++y) {
+        const uint32_t *row = fb + (SIZE_T)(y0 + y) * (SIZE_T)stride + (SIZE_T)x0;
+        for (int32_t x = 0; x < w; ++x) {
+            hval ^= row[x];
+            hval *= 16777619U;
+        }
+    }
+    return hval;
+}
+
+static void m74_fill_bench_surfaces(uint32_t *bg, uint32_t *src, int32_t w, int32_t h) {
+    for (int32_t y = 0; y < h; ++y) {
+        for (int32_t x = 0; x < w; ++x) {
+            uint32_t r = (uint32_t)((x * 255) / w);
+            uint32_t g = (uint32_t)((y * 255) / h);
+            uint32_t b = (uint32_t)(((x + y) * 127) / (w + h));
+            bg[(SIZE_T)y * (SIZE_T)w + (SIZE_T)x] = 0xFF000000U | (r << 16) | (g << 8) | b;
+
+            /* Mix transparent border, opaque header, and translucent premultiplied body */
+            uint32_t px = 0U;
+            if (x < 8 || x >= w - 8 || y < 8 || y >= h - 8) {
+                px = 0x00000000U;
+            } else if (y < 36) {
+                px = 0xFF2B3E50U; /* Opaque titlebar */
+            } else if (y < 44) {
+                /* Varying alpha shadow band */
+                uint32_t a = (uint32_t)(16U + ((uint32_t)(x & 15) * 14U));
+                uint32_t pr = (40U * a) / 255U;
+                uint32_t pg = (80U * a) / 255U;
+                uint32_t pb = (140U * a) / 255U;
+                px = (a << 24) | (pr << 16) | (pg << 8) | pb;
+            } else {
+                /* Equal-alpha translucent glass surface (alpha = 180) */
+                uint32_t a = 180U;
+                uint32_t pr = ((uint32_t)(60 + (x & 63)) * a) / 255U;
+                uint32_t pg = ((uint32_t)(120 + (y & 63)) * a) / 255U;
+                uint32_t pb = ((uint32_t)(200 - (x & 31)) * a) / 255U;
+                px = (a << 24) | (pr << 16) | (pg << 8) | pb;
+            }
+            src[(SIZE_T)y * (SIZE_T)w + (SIZE_T)x] = px;
+        }
+    }
+}
+
+static void m74_noop_present(LONG x, LONG y, LONG w, LONG h) {
+    (void)x; (void)y; (void)w; (void)h;
+}
 
 static int str_eq(const char *a, const char *b) {
     while (*a && *b) {
@@ -2391,6 +2450,185 @@ static void run_prompt64(void) {
             Hal64Puts(" cr69="); Hal64PrintDec(st.CursorBytesLive);
             Hal64Puts(" tr69="); Hal64PrintDec(st.TrayBytesLive);
             Hal64Puts("\n");
+        } else if (str_eq(line, "m74-selftest")) {
+            static const uint8_t alphas[6] = { 0U, 1U, 127U, 128U, 254U, 255U };
+            static uint32_t dst_swar[64 * 32];
+            static uint32_t dst_ref[64 * 32];
+            static uint32_t dst_one[64 * 32];
+            static uint32_t src_tile[64 * 32];
+            BOOLEAN bit_exact = TRUE;
+
+            /* 1. Bit-exact alpha edge-case verification across {0,1,127,128,254,255} */
+            for (uint32_t ia = 0U; ia < 6U; ++ia) {
+                for (uint32_t ib = 0U; ib < 6U; ++ib) {
+                    uint32_t a0 = alphas[ia], a1 = alphas[ib];
+                    uint32_t s_pair[3];
+                    uint32_t d_sw[3], d_rf[3];
+                    for (uint32_t c = 0U; c < 3U; ++c) {
+                        uint32_t a = (c == 0U) ? a0 : ((c == 1U) ? a1 : a0);
+                        uint32_t r = (a * 211U) / 255U;
+                        uint32_t g = (a * 137U) / 255U;
+                        uint32_t b = (a * 255U) / 255U;
+                        s_pair[c] = (a << 24) | (r << 16) | (g << 8) | b;
+                        d_sw[c] = 0xFF3377BBU ^ (c * 0x00192731U);
+                        d_rf[c] = d_sw[c];
+                    }
+                    M74SwarBlendPremulOverSpan(d_sw, s_pair, 3U);
+                    for (uint32_t c = 0U; c < 3U; ++c) {
+                        d_rf[c] = M74ScalarBlendPremulOver(d_rf[c], s_pair[c]);
+                        if (d_sw[c] != d_rf[c]) bit_exact = FALSE;
+                    }
+                }
+            }
+
+            /* 2. 'Sw74' dirty-rect coalescer test (64 overlapping rects -> 2 minimal clusters, 0 leaks) */
+            M74_DIRTY_QUEUE dq;
+            uint32_t dq_in = 0U, dq_out = 0U;
+            BOOLEAN dq_ok = FALSE;
+            uint32_t live_before = M74GetSw74BytesLive();
+            if (M74DirtyQueueInit(&dq, 64U, 1024, 768) == STATUS_SUCCESS) {
+                for (int32_t i = 0; i < 32; ++i) {
+                    (void)M74DirtyQueueAddRect(&dq, 40 + i * 4, 40 + i * 2, 48, 32);
+                    (void)M74DirtyQueueAddRect(&dq, 500 + i * 4, 300 + i * 2, 48, 32);
+                }
+                M74_DIRTY_STATS st;
+                M74DirtyQueueGetStats(&dq, &st);
+                dq_in = st.SubmittedRects;
+                dq_out = M74DirtyQueueFlush(&dq, m74_noop_present);
+                M74DirtyQueueDestroy(&dq);
+                dq_ok = (dq_in == 64U && dq_out == 2U && M74GetSw74BytesLive() == live_before);
+            }
+
+            /* 3. 2,500-iteration Ring 0 compositing stress test */
+            m74_fill_bench_surfaces(dst_swar, src_tile, 64, 32);
+            for (uint32_t it = 0U; it < 2500U; ++it) {
+                Gdi67CompositePremulArgbOverSwar(dst_swar, 64, 32, src_tile, 64, 32, 0, 0);
+            }
+            /* Verify exact parity on fresh copy */
+            m74_fill_bench_surfaces(dst_ref, src_tile, 64, 32);
+            for (uint32_t i = 0U; i < 64U * 32U; ++i) dst_one[i] = dst_ref[i];
+            Gdi67CompositePremulArgbOverSwar(dst_one, 64, 32, src_tile, 64, 32, 0, 0);
+            Gdi67CompositePremulArgbOverScalar(dst_ref, 64, 32, src_tile, 64, 32, 0, 0);
+            for (uint32_t i = 0U; i < 64U * 32U; ++i) {
+                if (dst_one[i] != dst_ref[i]) { bit_exact = FALSE; break; }
+            }
+
+            BOOLEAN ok = bit_exact && dq_ok;
+            Hal64Puts("[M74_KERNEL_SELFTEST] ");
+            Hal64Puts(ok ? "PASS" : "FAIL");
+            Hal64Puts(" bit_exact="); Hal64PrintDec(bit_exact ? 1U : 0U);
+            Hal64Puts(" sw74_live="); Hal64PrintDec(M74GetSw74BytesLive());
+            Hal64Puts(" dirty_in="); Hal64PrintDec(dq_in);
+            Hal64Puts(" dirty_out="); Hal64PrintDec(dq_out);
+            Hal64Puts(" iters=2500\n");
+        } else if (str_eq(line, "m74-bench") || str_eq(line, "m74-frame-base") || str_eq(line, "m74-frame-opt")) {
+            static uint32_t bench_bg[256 * 192];
+            static uint32_t bench_src[256 * 192];
+            PVIDEO_MODE_INFO vm = VideoGetModeInfo();
+            BOOLEAN is_base_only = str_eq(line, "m74-frame-base");
+            BOOLEAN is_opt_only  = str_eq(line, "m74-frame-opt");
+            if (!vm || !vm->Framebuffer || vm->Width < 320U || vm->Height < 240U) {
+                Hal64Puts("[M74_BENCH] FAIL no_framebuffer\n");
+            } else {
+                const int32_t bw = 256, bh = 192;
+                const int32_t ox = 80, oy = 80;
+                const int32_t stride = (int32_t)vm->Width;
+                m74_fill_bench_surfaces(bench_bg, bench_src, bw, bh);
+
+                if (is_base_only || is_opt_only) {
+                    /* Paint deterministic background + single composited frame for QMP screendump parity */
+                    for (int32_t y = 0; y < bh; ++y) {
+                        uint32_t *drow = vm->Framebuffer + (SIZE_T)(oy + y) * (SIZE_T)stride + (SIZE_T)ox;
+                        const uint32_t *brow = bench_bg + (SIZE_T)y * (SIZE_T)bw;
+                        M74SwarCopyOpaqueSpan(drow, brow, (uint32_t)bw);
+                    }
+                    if (is_base_only) {
+                        Gdi67CompositePremulArgbOverScalar(vm->Framebuffer, stride, (int32_t)vm->Height,
+                                                           bench_src, bw, bh, ox, oy);
+                        VideoPresentRect(ox, oy, bw, bh);
+                    } else {
+                        Gdi67CompositePremulArgbOverSwar(vm->Framebuffer, stride, (int32_t)vm->Height,
+                                                         bench_src, bw, bh, ox, oy);
+                        VideoBeginPresentBatch();
+                        for (int32_t r = 0; r < 16; ++r) {
+                            VideoPresentRect(ox + r * 8, oy + r * 6, 128, 96);
+                        }
+                        VideoPresentRect(ox, oy, bw, bh);
+                        VideoEndPresentBatch();
+                    }
+                    uint32_t fh = m74_hash_region(vm->Framebuffer, stride, ox, oy, bw, bh);
+                    Hal64Puts(is_base_only ? "[M74_FRAME_BASE] PASS hash=" : "[M74_FRAME_OPT] PASS hash=");
+                    Hal64PrintHex(fh);
+                    Hal64Puts("\n");
+                } else {
+                    const uint32_t frames = 24U;
+                    const uint32_t rects_per_frame = 32U;
+
+                    /* Baseline: scalar premul blend + 32 uncoalesced overlapping VideoPresentRect flushes/frame */
+                    ULONG base_flushes_0 = VideoGetPresentCount();
+                    uint64_t t0 = m74_rdtsc();
+                    for (uint32_t f = 0U; f < frames; ++f) {
+                        for (int32_t y = 0; y < bh; ++y) {
+                            uint32_t *drow = vm->Framebuffer + (SIZE_T)(oy + y) * (SIZE_T)stride + (SIZE_T)ox;
+                            const uint32_t *brow = bench_bg + (SIZE_T)y * (SIZE_T)bw;
+                            for (int32_t x = 0; x < bw; ++x) drow[x] = brow[x];
+                        }
+                        Gdi67CompositePremulArgbOverScalar(vm->Framebuffer, stride, (int32_t)vm->Height,
+                                                           bench_src, bw, bh, ox, oy);
+                        for (uint32_t r = 0U; r < rects_per_frame; ++r) {
+                            VideoPresentRect(ox + (LONG)(r * 4U), oy + (LONG)(r * 3U), 128, 96);
+                        }
+                    }
+                    uint64_t t1 = m74_rdtsc();
+                    ULONG base_flushes = VideoGetPresentCount() - base_flushes_0;
+                    uint32_t base_hash = m74_hash_region(vm->Framebuffer, stride, ox, oy, bw, bh);
+
+                    /* Optimized: 64-bit integer SWAR + 'Sw74' dirty-rect coalesced batch flush */
+                    ULONG opt_flushes_0 = VideoGetPresentCount();
+                    uint64_t t2 = m74_rdtsc();
+                    for (uint32_t f = 0U; f < frames; ++f) {
+                        for (int32_t y = 0; y < bh; ++y) {
+                            uint32_t *drow = vm->Framebuffer + (SIZE_T)(oy + y) * (SIZE_T)stride + (SIZE_T)ox;
+                            const uint32_t *brow = bench_bg + (SIZE_T)y * (SIZE_T)bw;
+                            M74SwarCopyOpaqueSpan(drow, brow, (uint32_t)bw);
+                        }
+                        Gdi67CompositePremulArgbOverSwar(vm->Framebuffer, stride, (int32_t)vm->Height,
+                                                         bench_src, bw, bh, ox, oy);
+                        VideoBeginPresentBatch();
+                        for (uint32_t r = 0U; r < rects_per_frame; ++r) {
+                            VideoPresentRect(ox + (LONG)(r * 4U), oy + (LONG)(r * 3U), 128, 96);
+                        }
+                        VideoEndPresentBatch();
+                    }
+                    uint64_t t3 = m74_rdtsc();
+                    ULONG opt_flushes = VideoGetPresentCount() - opt_flushes_0;
+                    uint32_t opt_hash = m74_hash_region(vm->Framebuffer, stride, ox, oy, bw, bh);
+
+                    uint64_t base_tsc = (t1 > t0) ? (t1 - t0) : 1ULL;
+                    uint64_t opt_tsc  = (t3 > t2) ? (t3 - t2) : 1ULL;
+                    uint64_t base_us  = (base_tsc + 500ULL) / 1000ULL;
+                    uint64_t opt_us   = (opt_tsc  + 500ULL) / 1000ULL;
+                    if (base_us == 0ULL) base_us = 1ULL;
+                    if (opt_us == 0ULL)  opt_us  = 1ULL;
+                    BOOLEAN parity = (base_hash == opt_hash);
+                    BOOLEAN faster = (opt_tsc < base_tsc) && (opt_flushes < base_flushes);
+
+                    Hal64Puts("[M74_BENCH] ");
+                    Hal64Puts((parity && faster) ? "PASS" : "FAIL");
+                    Hal64Puts(" backend=");
+                    Hal64Puts((vm->Backend == VideoBackendVirtioGpu2d) ? "virtio-gpu" :
+                              ((vm->Backend == VideoBackendUefiGop) ? "uefi-gop" : "bga"));
+                    Hal64Puts(" base_us="); Hal64PrintDec(base_us);
+                    Hal64Puts(" opt_us="); Hal64PrintDec(opt_us);
+                    Hal64Puts(" base_tsc="); Hal64PrintDec(base_tsc);
+                    Hal64Puts(" opt_tsc="); Hal64PrintDec(opt_tsc);
+                    Hal64Puts(" base_flushes="); Hal64PrintDec(base_flushes);
+                    Hal64Puts(" opt_flushes="); Hal64PrintDec(opt_flushes);
+                    Hal64Puts(" parity="); Hal64PrintDec(parity ? 1U : 0U);
+                    Hal64Puts(" hash="); Hal64PrintHex(opt_hash);
+                    Hal64Puts("\n");
+                }
+            }
         } else if (str_eq(line, "m69-preset-light") || str_eq(line, "m69-preset-dark") || str_eq(line, "m69-preset-classic")) {
             static uint32_t m69_atlas[M69_DECO_MAX_ATLAS_BYTES / 4U];
             static uint32_t m69_cur_px[24 * 24];

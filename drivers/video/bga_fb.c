@@ -4,6 +4,9 @@
 #include "apex_win32k.h"
 #include "apex_gop_fb.h"
 #ifdef __x86_64__
+#include "apex_m74_swar.h"
+#endif
+#ifdef __x86_64__
 #include "arch/amd64/apex_arch64.h"
 #define VIDEO_FB_VA_BASE 0xFFFF900000000000ULL
 #else
@@ -164,25 +167,88 @@ PCSTR VideoGetFallbackReason(void) {
     return g_FallbackReason;
 }
 
-void VideoPresentRect(LONG x, LONG y, LONG w, LONG h) {
+static ULONG g_VideoPresentCount = 0U;
+#ifdef __x86_64__
+static M74_DIRTY_QUEUE g_VideoDirtyQueue;
+static BOOLEAN         g_VideoDirtyInit = FALSE;
+static ULONG           g_VideoBatchDepth = 0U;
+#endif
+
+static void video_present_rect_raw(LONG x, LONG y, LONG w, LONG h) {
+    if (w <= 0 || h <= 0) return;
+    g_VideoPresentCount++;
 #ifdef __x86_64__
     if (g_VideoMode.Backend == VideoBackendVirtioGpu2d) {
         VirtioGpuPresentRect(x, y, w, h);
+    } else if (g_VideoMode.Backend == VideoBackendUefiGop) {
+        GopFbPresentRect(x, y, w, h);
+    } else {
+        (void)x; (void)y;
+        __asm__ volatile("" ::: "memory");
     }
 #else
-    (void)x;
-    (void)y;
-    (void)w;
-    (void)h;
+    (void)x; (void)y; (void)w; (void)h;
 #endif
 }
 
-void VideoPresentFull(void) {
+void VideoBeginPresentBatch(void) {
 #ifdef __x86_64__
-    if (g_VideoMode.Backend == VideoBackendVirtioGpu2d) {
-        VirtioGpuPresentRect(0, 0, (LONG)g_VideoMode.Width, (LONG)g_VideoMode.Height);
+    if (!g_VideoDirtyInit) {
+        LONG bw = (g_VideoMode.Width > 0U) ? (LONG)g_VideoMode.Width : 1024;
+        LONG bh = (g_VideoMode.Height > 0U) ? (LONG)g_VideoMode.Height : 768;
+        if (M74DirtyQueueInit(&g_VideoDirtyQueue, M74_DIRTY_DEFAULT_CAP, (int32_t)bw, (int32_t)bh) == STATUS_SUCCESS) {
+            g_VideoDirtyInit = TRUE;
+        }
+    } else if (g_VideoMode.Width > 0U && g_VideoMode.Height > 0U) {
+        M74DirtyQueueSetBounds(&g_VideoDirtyQueue, (int32_t)g_VideoMode.Width, (int32_t)g_VideoMode.Height);
+    }
+    if (g_VideoDirtyInit) {
+        g_VideoBatchDepth++;
     }
 #endif
+}
+
+ULONG VideoEndPresentBatch(void) {
+#ifdef __x86_64__
+    if (g_VideoBatchDepth == 0U || !g_VideoDirtyInit) return 0U;
+    g_VideoBatchDepth--;
+    if (g_VideoBatchDepth == 0U) {
+        return (ULONG)M74DirtyQueueFlush(&g_VideoDirtyQueue, video_present_rect_raw);
+    }
+#endif
+    return 0U;
+}
+
+ULONG VideoGetPresentCount(void) {
+    return g_VideoPresentCount;
+}
+
+void VideoGetPresentStats(ULONG *out_submitted, ULONG *out_flushed, ULONG *out_coalesced) {
+#ifdef __x86_64__
+    M74_DIRTY_STATS st;
+    M74DirtyQueueGetStats(g_VideoDirtyInit ? &g_VideoDirtyQueue : NULL, &st);
+    if (out_submitted) *out_submitted = st.SubmittedRects;
+    if (out_flushed)   *out_flushed   = st.FlushedRects;
+    if (out_coalesced) *out_coalesced = st.CoalescedMerges;
+#else
+    if (out_submitted) *out_submitted = g_VideoPresentCount;
+    if (out_flushed)   *out_flushed   = g_VideoPresentCount;
+    if (out_coalesced) *out_coalesced = 0U;
+#endif
+}
+
+void VideoPresentRect(LONG x, LONG y, LONG w, LONG h) {
+#ifdef __x86_64__
+    if (g_VideoBatchDepth > 0U && g_VideoDirtyInit) {
+        (void)M74DirtyQueueAddRect(&g_VideoDirtyQueue, (int32_t)x, (int32_t)y, (int32_t)w, (int32_t)h);
+        return;
+    }
+#endif
+    video_present_rect_raw(x, y, w, h);
+}
+
+void VideoPresentFull(void) {
+    video_present_rect_raw(0, 0, (LONG)g_VideoMode.Width, (LONG)g_VideoMode.Height);
 }
 
 static BOOLEAN video_mode_supported(ULONG width, ULONG height) {

@@ -561,10 +561,12 @@ BOOLEAN EngUpdateCursorOverlay(LONG prev_mx, LONG prev_my, LONG mx, LONG my, uin
                                        (int32_t)mx, (int32_t)my, &dx, &dy, &dw, &dh)) {
             g_LastCursorX = mx;
             g_LastCursorY = my;
+            VideoBeginPresentBatch();
             if (rx >= 0 && ry >= 0) {
                 VideoPresentRect(rx - chx, ry - chy, cw, ch);
             }
             VideoPresentRect(dx, dy, dw, dh);
+            VideoEndPresentBatch();
             return TRUE;
         }
     }
@@ -572,10 +574,12 @@ BOOLEAN EngUpdateCursorOverlay(LONG prev_mx, LONG prev_my, LONG mx, LONG my, uin
     draw_cursor(mx, my, accent);
     g_LastCursorX = mx;
     g_LastCursorY = my;
+    VideoBeginPresentBatch();
     if (rx >= 0 && ry >= 0) {
         VideoPresentRect(rx, ry, 10, 12);
     }
     VideoPresentRect(mx, my, 10, 12);
+    VideoEndPresentBatch();
     return TRUE;
 }
 
