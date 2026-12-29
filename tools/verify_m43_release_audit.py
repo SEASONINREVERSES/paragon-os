@@ -134,12 +134,12 @@ def check_version_header(header_text: str, expected_version: str) -> list[str]:
             f"APEX_VERSION_STRING mismatch: expected '{exp}', got '{m_str.group(1)}'"
         )
     m_rel = re.search(r'#define\s+APEX_RELEASE_NAME\s+"([^"]+)"', header_text)
-    want_rel = f"Apex OS v{exp}"
+    want_rels = (f"Paragon OS v{exp}", f"Apex OS v{exp}")
     if not m_rel:
         errs.append("Missing APEX_RELEASE_NAME macro in public/include/apex_types.h")
-    elif m_rel.group(1) != want_rel:
+    elif m_rel.group(1) not in want_rels:
         errs.append(
-            f"APEX_RELEASE_NAME mismatch: expected '{want_rel}', got '{m_rel.group(1)}'"
+            f"APEX_RELEASE_NAME mismatch: expected one of {want_rels}, got '{m_rel.group(1)}'"
         )
     m_num = re.match(r"^([0-9]+)\.([0-9]+)\.([0-9]+)", exp)
     if m_num:

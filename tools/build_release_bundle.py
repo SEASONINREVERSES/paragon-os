@@ -96,7 +96,7 @@ def validate_release_payload_manifest(
         actual_disk = sorted(
             f.upper().rstrip("/")
             for f in disk_filenames
-            if f.upper().rstrip("/") != "QT5"
+            if f.upper().rstrip("/") not in ("QT5", "CONFIG", "PARAGON")
         )
     else:
         actual_disk = sorted(f.upper() for f in disk_filenames)

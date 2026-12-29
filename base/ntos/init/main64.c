@@ -2202,7 +2202,7 @@ static void run_prompt64(void) {
                 iopts.FirmwareIsUefi = is_uefi;
                 iopts.ConfirmWipe    = confirm;
                 iopts.UnattendedOobe = FALSE;
-                iopts.InstallVersion = "0.5.3.1";
+                iopts.InstallVersion = "0.5.4";
                 iopts.Hostname       = "PARAGON-PC";
                 iopts.ManifestBuf    = (const char *)man_buf;
                 iopts.ManifestSize   = man_sz;

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.4] - 2026-12-29
+
+### Added
+- **M69 (`a4e728c`, PR #40):** `paragon-deco` 32-bpp ARGB window-frame/caption compositor in `win32k.sys`, 32-bpp ARGB `HCURSOR` + MIT Xcursor parser, and `Shell_NotifyIconA/W` (SHELL32 ordinals 11–12).
+- **M70 (`4dea9bc`, PR #41):** Qt 5.15.2 styling runtime (`Qt5Svg.dll`, MIT `.colors` + `.svg`/`.svgz` tinting, isolated `styles/breeze.dll`, curated `breeze-icons`).
+- **M71 (`6b11408`, PR #42):** Modular multi-panel `PARAGONSHELL.EXE`, `panels.json` + 4 layout presets + multi-edge `SPI_SETWORKAREA`, `IParagonWidget` ABI + 10 core widget DLLs, and `WINLOGON.EXE` crash-only supervision.
+- **M72 (`cf0b8ea`, PR #43):** `PARAGONSET.EXE` (6 tabs, 3 MIT SVG wallpapers, atomic `SYSTEM.HIV` persistence, Reset to Defaults), sandboxed offline `.zip`/`.tar.gz`/`.tar.xz` theme importer (`archive_importer.c` + `xz_decode.c`), `PRGNMON.EXE` split-pane telemetry terminal, lock-free `Ctrl+Alt+F12` `fbcon.c` hang-dump, declarative `apps.json` registry, PS/2 modifier propagation into `USER32.DLL`, and global shell hotkeys (`Alt+Tab`, `Win+D`, `Ctrl+Esc`/`Super`, `Ctrl+Shift+Esc`).
+- **M73:** Unified `m73-v054-v1` release payload manifest, default `Winlogon\Shell` cutover to `\APEX\PARAGONSHELL.EXE`, OOBE First-Boot Desktop Style selector, `VSCSI_POLL_TIMEOUT` + `pause` flake hardening in `drivers/storage/virtio_scsi.c`, and dual-backend `m73-v054-ux-rc` qualification + WO 6 crash-recovery gate wired into `release-candidate.yml`.
+
 ## [0.5.3.1] - 2026-12-26 (AMD64 — Bootable Installer, Ring 3 OOBE & Verbose Boot Telemetry, M68.1–M68.4)
 ### Added
 - **M68.1 — Bootable Installer Media & Deterministic Payload (`36da76a`, PR #35):** Deterministic 4 KiB-aligned `PARAGON.PKG` + `INSTALL.MAN` (`tools/mkinstallpkg.py`), `apex_mode=install` boot mode, dual-firmware ISO9660 `D:\` mount (`atapi0` / `ahci_cd0`), read-only media guard, and FIPS 180-4 SHA-256 manifest verification.

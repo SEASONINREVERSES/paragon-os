@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "manifest_version": "m68-4-v1",
+  "manifest_version": "m73-v054-v1",
   "description": "Versioned fail-closed release payload inventory separating shipped release files from dev/regression and qualification fixtures.",
   "source_date_epoch": 1796515200,
   "release_disk_files": [
@@ -91,5 +91,37 @@
   ],
   "qualification_forbidden_dirs": [
     "QUAL"
+  ],
+  "paragon_ux_assets": [
+    "\\APEX\\CONFIG\\apps.json",
+    "\\APEX\\CONFIG\\panels.default.json",
+    "\\APEX\\PARAGON\\THEMES\\COLORS\\BreezeLight.colors",
+    "\\APEX\\PARAGON\\THEMES\\COLORS\\BreezeDark.colors",
+    "\\APEX\\PARAGON\\WALLPAPERS\\paragon-breeze-light.svg",
+    "\\APEX\\PARAGON\\WALLPAPERS\\paragon-breeze-dark.svg",
+    "\\APEX\\PARAGON\\WALLPAPERS\\classic-nt.svg"
+  ],
+  "integrated_ux_files": [
+    "\\APEX\\PARAGONSHELL.EXE",
+    "\\APEX\\PARAGONSET.EXE",
+    "\\APEX\\PRGNMON.EXE",
+    "\\APEX\\QT5\\Qt5Core.dll",
+    "\\APEX\\QT5\\Qt5Gui.dll",
+    "\\APEX\\QT5\\Qt5Widgets.dll",
+    "\\APEX\\QT5\\Qt5Svg.dll",
+    "\\APEX\\QT5\\platforms\\qwindows.dll",
+    "\\APEX\\QT5\\imageformats\\qsvg.dll",
+    "\\APEX\\QT5\\iconengines\\qsvgicon.dll",
+    "\\APEX\\QT5\\styles\\breeze.dll",
+    "\\APEX\\QT5\\widgets\\w_launch.dll",
+    "\\APEX\\QT5\\widgets\\w_taskbr.dll",
+    "\\APEX\\QT5\\widgets\\w_tray.dll",
+    "\\APEX\\QT5\\widgets\\w_clock.dll",
+    "\\APEX\\QT5\\widgets\\w_sysmon.dll",
+    "\\APEX\\QT5\\widgets\\w_net.dll",
+    "\\APEX\\QT5\\widgets\\w_usb.dll",
+    "\\APEX\\QT5\\widgets\\w_quick.dll",
+    "\\APEX\\QT5\\widgets\\w_showdk.dll",
+    "\\APEX\\QT5\\widgets\\w_spacer.dll"
   ]
 }

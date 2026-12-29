@@ -86,7 +86,7 @@ def _read_version(repo_root: Path) -> str:
         v = vp.read_text(encoding="utf-8").strip()
         if v:
             return v
-    return "0.5.3"
+    return "0.5.4"
 
 
 def build_package_from_items(
@@ -189,6 +189,7 @@ def collect_repo_payload(
     tier2_dlls_dir: Path | None = None,
     qt_bundle_dir: Path | None = None,
     efi_bootx64: Path | None = None,
+    ux_bundle_dir: Path | None = None,
 ) -> list[PayloadItem]:
     items: list[PayloadItem] = []
 
@@ -267,9 +268,23 @@ def collect_repo_payload(
                     items.append(PayloadItem("SYS", dest, p.read_bytes()))
                     existing_sys.add(dest.upper())
 
+    # 7b. M73 Paragon UX static assets (apps.json, panels.default.json, .colors, SVG wallpapers)
+    _add_tree(repo_root / "assets" / "config", "\\APEX\\CONFIG")
+    _add_tree(repo_root / "assets" / "themes" / "colors", "\\APEX\\PARAGON\\THEMES\\COLORS")
+    _add_tree(repo_root / "assets" / "wallpapers", "\\APEX\\PARAGON\\WALLPAPERS")
+
     _add_tree(wine_dlls_dir, "\\APEX\\QT5")
     _add_tree(tier2_dlls_dir, "\\APEX\\QT5")
     _add_tree(qt_bundle_dir, "\\APEX\\QT5")
+    if ux_bundle_dir is not None and ux_bundle_dir.is_dir():
+        for exe_name in ("PARAGONSHELL.EXE", "PARAGONSET.EXE", "PRGNMON.EXE"):
+            ep = ux_bundle_dir / exe_name
+            if ep.is_file():
+                dest = f"\\APEX\\{exe_name}"
+                if dest.upper() not in existing_sys:
+                    items.append(PayloadItem("SYS", dest, ep.read_bytes()))
+                    existing_sys.add(dest.upper())
+        _add_tree(ux_bundle_dir, "\\APEX\\QT5")
 
     return items
 
@@ -319,6 +334,7 @@ def main() -> int:
     ap.add_argument("--wine-dlls-dir", default=None, help="Optional Wine 10.0 PE64 DLLs directory")
     ap.add_argument("--tier2-dlls-dir", default=None, help="Optional Tier 2 MIT DLLs directory")
     ap.add_argument("--qt-bundle-dir", default=None, help="Optional ICU-free Qt 5.15.2 bundle directory")
+    ap.add_argument("--ux-bundle-dir", default=None, help="Optional M73 Paragon UX apps/widgets/Breeze bundle directory")
     ap.add_argument("--self-test", action="store_true", help="Run double-build determinism self-test")
     args = ap.parse_args()
 
@@ -337,6 +353,7 @@ def main() -> int:
         tier2_dlls_dir=Path(args.tier2_dlls_dir).resolve() if args.tier2_dlls_dir else None,
         qt_bundle_dir=Path(args.qt_bundle_dir).resolve() if args.qt_bundle_dir else None,
         efi_bootx64=Path(args.efi_bootx64).resolve() if args.efi_bootx64 else None,
+        ux_bundle_dir=Path(args.ux_bundle_dir).resolve() if args.ux_bundle_dir else None,
     )
     info = build_package_from_items(items, Path(args.out_dir).resolve(), version)
     print(

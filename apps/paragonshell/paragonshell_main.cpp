@@ -1102,6 +1102,10 @@ int main(int argc, char **argv) {
             cliPreset = QString::fromLatin1(argv[++i]);
         } else if (std::strcmp(argv[i], "--crash-once") == 0 && i + 1 < argc) {
             crashMarker = QString::fromLatin1(argv[++i]);
+        } else if (std::strcmp(argv[i], "--crash-always") == 0) {
+            shellLog(QStringLiteral("[PARAGONSHELL] TRIGGERING_CONTROLLED_AV_0xC0000005"));
+            volatile uint32_t *nullPtr = nullptr;
+            *nullPtr = 0xDEADBEEFU;
         }
     }
 
