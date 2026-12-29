@@ -339,12 +339,14 @@ public:
     }
 
     ~ParagonShellController() override {
+        m_app.removeEventFilter(this);
+        m_app.removeNativeEventFilter(this);
         destroyPanels();
         delete m_canvas;
         for (QPluginLoader *loader : m_loaders) {
-            loader->unload();
             delete loader;
         }
+        m_loaders.clear();
     }
 
     void signalBootOkOnce() {

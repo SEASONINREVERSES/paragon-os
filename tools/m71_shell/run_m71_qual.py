@@ -312,6 +312,7 @@ def run_backend_pass(
 
         if qual_done:
             sess.wait_for("apex64-krnl>", timeout=20.0)
+            time.sleep(0.4)
 
         full_log = sess.full_log()
         m_qual = None
