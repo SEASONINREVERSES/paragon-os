@@ -1,5 +1,7 @@
 # Paragon OS — Operating & Developer Manual (`v0.5.3.1`)
 
+> **Current Release:** Paragon OS **v0.5.4** (M69–M73 Paragon UX Desktop Overhaul — `PARAGONSHELL.EXE`, `PARAGONSET.EXE`, `PRGNMON.EXE`, `paragon-deco`, isolated `breeze.dll`, OOBE Desktop Style Picker). See `docs/RELEASE_NOTES_v0.5.4.md`.
+
 **Applies to:** Paragon OS **`v0.5.3.1`** (`AMD64` / `x86_64`)  
 **Repository:** [`SEASONINREVERSES/paragon-os`](https://github.com/SEASONINREVERSES/paragon-os)  
 **Maintenance Policy:** Living document — updated alongside every milestone and release.

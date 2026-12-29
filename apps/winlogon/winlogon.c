@@ -230,6 +230,11 @@ static void wlog_supervise_shell(HANDLE hOut, const char *shell_path, const char
 
         DWORD sh_ec = 0U, sh_pid = 0U;
         if (!wlog_run_child(shell_path, sh_cmd, &sh_ec, &sh_pid)) {
+            if (attempts == 0U && wlog_streq(shell_path, "\\APEX\\PARAGONSHELL.EXE")) {
+                wlog_puts(hOut, "[WINLOGON] PARAGONSHELL_ABSENT -> fallback=\\APEX\\PRGNDESK.EXE\r\n");
+                shell_path = "\\APEX\\PRGNDESK.EXE";
+                continue;
+            }
             wlog_puts(hOut, "[WINLOGON] FAIL: could not launch Shell=\r\n");
             ExitProcess(1);
         }
@@ -263,7 +268,7 @@ static void wlog_run_m68_contract_selftest(HANDLE hOut) {
     wlog_zero(shell_path, sizeof(shell_path));
     if (sys64_call(SYSCALL64_M68_GET_SHELL_PATH, (uint64_t)(uintptr_t)shell_path,
                    sizeof(shell_path), 0, 0) != STATUS_SUCCESS ||
-        !wlog_streq(shell_path, "\\APEX\\PRGNDESK.EXE")) {
+        !wlog_streq(shell_path, "\\APEX\\PARAGONSHELL.EXE")) {
         wlog_puts(hOut, "[WINLOGON] FAIL: default Shell= mismatch\r\n");
         fails++;
     }
@@ -325,8 +330,8 @@ static void wlog_run_m68_contract_selftest(HANDLE hOut) {
     wlog_zero(shell_path, sizeof(shell_path));
     if (sys64_call(SYSCALL64_M68_GET_SHELL_PATH, (uint64_t)(uintptr_t)shell_path,
                    sizeof(shell_path), 0, 0) != STATUS_SUCCESS ||
-        !wlog_streq(shell_path, "\\APEX\\PRGNDESK.EXE")) {
-        wlog_puts(hOut, "[WINLOGON] FAIL: LKG rollback did not restore PRGNDESK.EXE\r\n");
+        !wlog_streq(shell_path, "\\APEX\\PARAGONSHELL.EXE")) {
+        wlog_puts(hOut, "[WINLOGON] FAIL: LKG rollback did not restore PARAGONSHELL.EXE\r\n");
         fails++;
     }
 
@@ -428,7 +433,7 @@ void mainCRTStartup(void) {
     wlog_zero(shell_path, sizeof(shell_path));
     if (sys64_call(SYSCALL64_M68_GET_SHELL_PATH, (uint64_t)(uintptr_t)shell_path,
                    sizeof(shell_path), 0, 0) != STATUS_SUCCESS || shell_path[0] == '\0') {
-        wlog_strcpy(shell_path, sizeof(shell_path), "\\APEX\\PRGNDESK.EXE");
+        wlog_strcpy(shell_path, sizeof(shell_path), "\\APEX\\PARAGONSHELL.EXE");
     }
 
     wlog_supervise_shell(hOut, shell_path, (const char *)0);

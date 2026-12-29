@@ -42,7 +42,7 @@
 #define VIRTQ_DESC_F_NEXT            1U
 #define VIRTQ_DESC_F_WRITE           2U
 #define VSCSI_MAX_QSIZE              32U
-#define VSCSI_POLL_TIMEOUT           10000000U
+#define VSCSI_POLL_TIMEOUT           50000000U
 #define VSCSI_MAX_TARGETS            8U
 #define VSCSI_MAX_DISKS              4U
 #define VSCSI_QUEUE_REQUEST          2U
@@ -319,6 +319,7 @@ static NTSTATUS vscsi_submit_cmd(uint8_t target, uint8_t lun,
             done = TRUE;
             break;
         }
+        __asm__ __volatile__("pause" ::: "memory");
     }
     if (!done) return STATUS_DEVICE_BUSY;
 

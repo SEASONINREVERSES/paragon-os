@@ -11,7 +11,7 @@
  * ============================================================================ */
 
 #define M68_SHELL_PATH_MAX            128U
-#define M68_DEFAULT_SHELL_PATH        "\\APEX\\PRGNDESK.EXE"
+#define M68_DEFAULT_SHELL_PATH        "\\APEX\\PARAGONSHELL.EXE"
 #define M68_FALLBACK_SHELL_PATH       "\\APEX\\CMD.EXE"
 #define M68_MAX_RESPAWN_BEFORE_SAFE   2U
 #define M68_CRASH_LOG_CAP             8U

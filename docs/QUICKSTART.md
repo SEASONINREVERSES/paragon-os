@@ -1,5 +1,7 @@
 # Paragon OS `v0.5.3.1` — Quick Start Guide
 
+> **Current Release:** Paragon OS **v0.5.4** (M69–M73 Paragon UX Desktop Overhaul — `PARAGONSHELL.EXE`, `PARAGONSET.EXE`, `PRGNMON.EXE`, `paragon-deco`, isolated `breeze.dll`, OOBE Desktop Style Picker). See `docs/RELEASE_NOTES_v0.5.4.md`.
+
 This guide walks through downloading, verifying, booting, and using the published **[Paragon OS `v0.5.3.1` (AMD64)](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.3.1)** VM release bundle. For the full operating manual (system requirements, `DISKPART.EXE`, `CMD.EXE`, M65–M68 diagnostics, and Windows PE64 debugging), see [`docs/PARAGON_OS_MANUAL.md`](PARAGON_OS_MANUAL.md).
 
 > **Scope note:** `v0.5.3` is a QEMU virtual machine release (`-machine pc` Legacy BIOS and `-machine q35` 64-bit UEFI OVMF) — **not** a bare-metal PC OS. It runs as a single-user local session with no persistent multi-user accounts, playback-only Intel ICH AC'97 audio, and 2D-only display backends (`virtio-gpu` 2D / UEFI GOP / BGA). Keep **ISO preview mode** (this bundle) separate from **disposable VM disk installation & ISO-detached BIOS/UEFI boot** (Section 7).

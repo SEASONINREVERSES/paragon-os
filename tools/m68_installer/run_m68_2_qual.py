@@ -253,7 +253,7 @@ def ovmf_args(ovmf: tuple[str, str, str | None], work_dir: Path, tag: str) -> li
 
 
 def assert_boot_oobe_zero(log: str, label: str, expect_rootvol_bus: str | None = None) -> None:
-    if "[CM64] Setup OobeComplete=0 InstallVersion=0.5.3.1 Shell=\\APEX\\PRGNDESK.EXE" not in log:
+    if "[CM64] Setup OobeComplete=0 InstallVersion=0.5.4 Shell=\\APEX\\PARAGONSHELL.EXE" not in log:
         print(log[-3000:])
         raise RuntimeError(f"[{label}] Missing [CM64] Setup OobeComplete=0 marker on ISO-detached cold boot")
     if expect_rootvol_bus:
@@ -261,7 +261,7 @@ def assert_boot_oobe_zero(log: str, label: str, expect_rootvol_bus: str | None =
         if not re.search(pat, log):
             print(log[-3000:])
             raise RuntimeError(f"[{label}] Missing GPT Partition 2 root-volume marker for bus={expect_rootvol_bus}")
-    print(f"  [COLD_BOOT] {label}: PASS (ISO-detached cold boot, OobeComplete=0, Shell=\\APEX\\PRGNDESK.EXE)")
+    print(f"  [COLD_BOOT] {label}: PASS (ISO-detached cold boot, OobeComplete=0, Shell=\\APEX\\PARAGONSHELL.EXE)")
 
 
 def main() -> int:
@@ -289,7 +289,7 @@ def main() -> int:
                 "--grub-prefix", str(grub_prefix),
                 "--grub-core-img", str(core_img),
                 "--efi-bootx64", str(efi_img),
-                "--version", "0.5.3.1",
+                "--version", "0.5.4",
             ],
             check=True,
         )

@@ -488,7 +488,7 @@ static NTSTATUS gui_execute_install(APEX_GUI_INSTALLER *ctx) {
     ctx->LastStatus        = STATUS_SUCCESS;
     gui_set_default_focus(ctx);
     gui_str_copy(ctx->StatusText, sizeof(ctx->StatusText),
-                 "Paragon OS v0.5.3.1 installed and verified.");
+                 "Paragon OS v0.5.4 installed and verified.");
     (void)GuiInstallerRender(ctx);
     return STATUS_SUCCESS;
 }
@@ -507,7 +507,7 @@ NTSTATUS GuiInstallerCreate(APEX_GUI_INSTALLER *ctx, APEX_BLOCK_DEV *target_disk
     gui_str_copy(ctx->DiskLabel, sizeof(ctx->DiskLabel),
                  "Target Disk (512B)");
     gui_str_copy(ctx->StatusText, sizeof(ctx->StatusText),
-                 "Welcome to Paragon OS v0.5.3.1 Setup");
+                 "Welcome to Paragon OS v0.5.4 Setup");
 
     NTSTATUS st = InstallProbeDisk(target_disk, &ctx->DiskInfo);
     if (!NT_SUCCESS(st)) {
@@ -518,7 +518,7 @@ NTSTATUS GuiInstallerCreate(APEX_GUI_INSTALLER *ctx, APEX_BLOCK_DEV *target_disk
     ctx->Surface = GdiSurfCreate(APEX_GUI_INST_WIDTH, APEX_GUI_INST_HEIGHT);
     if (!ctx->Surface) return STATUS_INSUFFICIENT_RESOURCES;
 
-    ctx->Hwnd = UserWmCreateWindow(0U, "Paragon OS v0.5.3.1 Setup",
+    ctx->Hwnd = UserWmCreateWindow(0U, "Paragon OS v0.5.4 Setup",
                                    APEX_WS_VISIBLE,
                                    40, 40,
                                    (LONG)APEX_GUI_INST_WIDTH,
@@ -715,7 +715,7 @@ NTSTATUS GuiInstallerRender(APEX_GUI_INSTALLER *ctx) {
     } else if (ctx->Page == APEX_GUI_PAGE_WELCOME) {
         int32_t y = 40;
         y = gui_draw_wrapped(ctx, GUI_BODY_X0, y, GUI_BODY_W, GUI_BODY_Y1, 16,
-                             "Install Paragon OS v0.5.3.1 to a dedicated target disk.",
+                             "Install Paragon OS v0.5.4 to a dedicated target disk.",
                              ApexFontUiRegular, GUI_COL_TEXT_BODY);
         y += 4;
         line_buf[0] = '\0';
@@ -1301,7 +1301,7 @@ static void m68_wiz_render(M68_WIZ_STATE *st, LONG mx, LONG my) {
     (void)ApexInstallerLogoRender((int32_t)(wx + (sb_w - (LONG)APEX_INSTALLER_LOGO_WIDTH) / 2),
                                   (int32_t)(wy + 20), 1U, m68_wiz_logo_plot, NULL);
     EngDrawText(wx + 24, wy + 162, "PARAGON OS", 0xFFF8FAFCU, 0);
-    EngDrawText(wx + 24, wy + 178, "v0.5.3.1 Setup", 0xFF38BDF8U, 0);
+    EngDrawText(wx + 24, wy + 178, "v0.5.4 Setup", 0xFF38BDF8U, 0);
 
     static const char *kSteps[6] = {
         "1. Welcome",
@@ -1322,7 +1322,7 @@ static void m68_wiz_render(M68_WIZ_STATE *st, LONG mx, LONG my) {
 
     LONG btn_y = wy + wh - 52;
     if (st->Page == M68_WIZ_WELCOME) {
-        EngDrawText(bx, by, "Paragon OS v0.5.3.1 Setup", 0xFFF8FAFCU, 0);
+        EngDrawText(bx, by, "Paragon OS v0.5.4 Setup", 0xFFF8FAFCU, 0);
         EngDrawText(bx, by + 26, "Clean-install Paragon OS onto a local disk.", 0xFFCBD5E1U, 0);
         EngFillRect(bx, by + 62, bw, 110, 0xFF1E293BU);
         EngDrawRect(bx, by + 62, bw, 110, 0xFF334155U);
@@ -1433,7 +1433,7 @@ static void m68_wiz_render(M68_WIZ_STATE *st, LONG mx, LONG my) {
         m68_wiz_draw_btn(bx + bw - 180, btn_y, 180, 34, "Erase & Install", TRUE,
                          st->FocusIdx == 1U, st->ConfirmChecked && !st->InstallLocked);
     } else if (st->Page == M68_WIZ_INSTALLING) {
-        EngDrawText(bx, by, "Installing Paragon OS v0.5.3.1", 0xFFF8FAFCU, 0);
+        EngDrawText(bx, by, "Installing Paragon OS v0.5.4", 0xFFF8FAFCU, 0);
         EngDrawText(bx, by + 34, m68_wiz_stage_name(st->CurStage), 0xFF38BDF8U, 0);
         EngDrawText(bx, by + 62, st->CurItem[0] ? st->CurItem : "Working...", 0xFFCBD5E1U, 0);
 
@@ -1468,7 +1468,7 @@ static void m68_wiz_render(M68_WIZ_STATE *st, LONG mx, LONG my) {
         EngFillRect(bx, by + 44, bw, 148, ok ? 0xFF052E16U : 0xFF450A0AU);
         EngDrawRect(bx, by + 44, bw, 148, ok ? 0xFF22C55EU : 0xFFEF4444U);
         if (ok) {
-            EngDrawText(bx + 14, by + 64, "Paragon OS v0.5.3.1 has been installed and verified.", 0xFFF8FAFCU, 0);
+            EngDrawText(bx + 14, by + 64, "Paragon OS v0.5.4 has been installed and verified.", 0xFFF8FAFCU, 0);
             EngDrawText(bx + 14, by + 94, "Remove installation media before rebooting.", 0xFFCBD5E1U, 0);
             EngDrawText(bx + 14, by + 124, "First boot will launch Paragon OS OOBE Setup.", 0xFF38BDF8U, 0);
             m68_wiz_draw_btn(bx, btn_y, 150, 34, "Shutdown", FALSE, st->FocusIdx == 1U, TRUE);
@@ -1563,7 +1563,7 @@ BOOLEAN M68GuiInstallerRun(BOOLEAN is_uefi) {
                 opts.FirmwareIsUefi = st.IsUefi;
                 opts.ConfirmWipe    = st.ConfirmChecked;
                 opts.UnattendedOobe = FALSE;
-                opts.InstallVersion = "0.5.3.1";
+                opts.InstallVersion = "0.5.4";
                 opts.Hostname       = "PARAGON-PC";
                 opts.ManifestBuf    = (const char *)man_buf;
                 opts.ManifestSize   = man_sz;

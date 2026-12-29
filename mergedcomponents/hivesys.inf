@@ -33,3 +33,6 @@ CurrentBuildNumber = SZ:"7601"
 WineDllRoot = SZ:"\APEX\SYSTEM32"
 Qt5PluginPath = SZ:"\APEX\QT5\platforms"
 Qt5Platform = SZ:"windows:fontengine=gdi"
+
+[\Registry\Machine\Software\Microsoft\Windows NT\CurrentVersion\Winlogon]
+Shell = SZ:"\APEX\PARAGONSHELL.EXE"

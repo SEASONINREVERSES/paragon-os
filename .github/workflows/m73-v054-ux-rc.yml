@@ -1,0 +1,141 @@
+name: M73 v0.5.4 Dual-Backend UX & Shell Crash-Recovery RC Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  BUILD_CONTAINER: ghcr.io/seasoninreverses/apex-os-build@sha256:b725d44aa8be14a2413cf87c458ecbd2fcff080c9c7c076d110a24d703eab596
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  m73-build-win-ux-bundle:
+    name: M73 Job 1 — Build v0.5.4 Paragon UX Apps, Widgets & Breeze Bundle
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 MinGW64 with Qt 5.15.2 + Qt5Svg + Breeze build deps
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-qt5-base
+            mingw-w64-x86_64-qt5-svg
+            mingw-w64-x86_64-python
+
+      - name: Build PARAGONSHELL.EXE, 10 widgets, PARAGONSET.EXE, PRGNMON.EXE & Breeze runtime
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          python3 tools/m72_apps/build_m72_win_bundle.py --out-dir build/m73-win-bundle
+
+      - name: Upload M73 Windows UX bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: m73-win-ux-bundle
+          path: build/m73-win-bundle
+          retention-days: 7
+
+  m73-v054-ux-rc:
+    name: M73 Job 2 — Dual-Backend UX, OOBE Style & WO 6 Crash-Recovery RC Gate
+    needs: m73-build-win-ux-bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download M73 Windows UX bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: m73-win-ux-bundle
+          path: build/m73-win-bundle
+
+      - name: Verify M31 SPDX reuse controls & M43 v0.5.4 release audit self-test
+        run: |
+          set -euo pipefail
+          python3 -B tools/verify_m31_reuse_controls.py
+          python3 -B tools/verify_m43_release_audit.py --self-test
+          python3 -B tools/mkinstallpkg.py --self-test
+
+      - name: Login to GHCR and pull digest-pinned WO7 build container
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache verified upstream GNU GRUB 2.14 source tarball
+        uses: actions/cache@v4
+        with:
+          path: .cache/grub-upstream
+          key: grub-2.14-src-v1-${{ hashFiles('third_party/UPSTREAM_MANIFEST.json') }}
+
+      - name: Pre-fetch & verify declared upstream inputs
+        run: |
+          set -euo pipefail
+          python3 tools/fetch_upstream_sources.py --all --cache-dir .cache/grub-upstream
+
+      - name: Build Paragon OS v0.5.4, Wine DLLs & Tier 2 DLLs in offline WO7 container
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 mtools dosfstools python3-pil fonts-dejavu-core
+          docker pull "${BUILD_CONTAINER}"
+          mkdir -p build/m73-rc build/m73-wine-dlls build/m73-tier2-dlls
+          docker run --rm --network=none \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            "${BUILD_CONTAINER}" \
+            bash -euo pipefail -c '
+              export SOURCE_DATE_EPOCH=1796515200
+              export PATH="/opt/grub-2.14/bin:/opt/grub-2.14/sbin:$PATH"
+              make -j"$(nproc)" ARCH=amd64 all-amd64
+              python3 -B tools/build_release_bundle.py \
+                --out-dir build/m73-rc \
+                --grub-prefix /opt/grub-2.14 \
+                --source-date-epoch 1796515200
+              python3 -B tools/m48_wine_pe64/build_wine_dlls.py \
+                --wine-src third_party/upstream/wine-10.0 \
+                --out-dir build/m73-wine-dlls
+              python3 -B tools/m49_qt/build_tier2_dlls.py \
+                --out-dir build/m73-tier2-dlls
+            '
+
+      - name: Run Dual-Backend (BGA & virtio-gpu 2D) M73 UX + WO 6 Crash-Recovery Qualification
+        run: |
+          set -euo pipefail
+          VER="$(tr -d '[:space:]' < VERSION)"
+          python3 -B tools/m73_ux_rc/run_m73_ux_rc.py \
+            --iso "build/m73-rc/release-v${VER}/apex-os-v${VER}-amd64.iso" \
+            --disk-template "build/m73-rc/release-v${VER}/apex-os-v${VER}-disk-template.img" \
+            --bundle-dir build/m73-win-bundle/bundle \
+            --wine-dlls-dir build/m73-wine-dlls \
+            --tier2-dlls-dir build/m73-tier2-dlls \
+            --out-dir build/m73-qual \
+            --backends bga,virtio-gpu
+
+      - name: Upload M73 v0.5.4 UX RC Qualification Evidence & QMP Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m73-v054-ux-rc-evidence
+          if-no-files-found: ignore
+          path: |
+            build/m73-qual/m73_ux_rc_report.json
+            build/m73-qual/*/*.log
+            build/m73-qual/*/*.ppm
+          retention-days: 14

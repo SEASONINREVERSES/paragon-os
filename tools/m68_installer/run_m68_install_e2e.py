@@ -53,7 +53,7 @@ import run_m68_3_qual as m68_3  # noqa: E402
 
 def read_repo_version() -> str:
     vp = REPO_ROOT / "VERSION"
-    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "0.5.3.1"
+    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "0.5.4"
 
 
 def wait_for_any_token(
@@ -394,7 +394,7 @@ def main() -> int:
             bios_boot_args,
             [
                 ("[WINLOGON] SESSION_HANDOFF_OK", ""),
-                ("apex64-krnl>", "winlogon --host=PARAGON-BIOS --user=PARAGON --res=1024x768 --tz=UTC-8"),
+                ("apex64-krnl>", "winlogon --host=PARAGON-BIOS --user=PARAGON --res=1024x768 --tz=UTC-8 --theme=BreezeDark --layout=top-bar-dock"),
                 ("[WINLOGON] SESSION_HANDOFF_OK", ""),
                 ("apex64-krnl>", "shutdown"),
             ],
@@ -408,6 +408,7 @@ def main() -> int:
                 "[CM64] Setup OobeComplete=0",
                 "[WINLOGON] OobeComplete=0 -> launching \\APEX\\OOBE.EXE",
                 f"[OOBE] STEP=1_WELCOME version={version}",
+                "[OOBE] STEP=3B_DESKTOP_STYLE theme=BreezeDark layout=top-bar-dock panels_json=1",
                 "[OOBE] STEP=4_NETWORK_FINISH net=online",
                 "[OOBE] COMPLETE user=PARAGON host=PARAGON-BIOS res=1024x768 net=online",
                 "[PARAGONDESK] READY workarea=1024x728 boot_ok=1 res=1024x768 user=PARAGON host=PARAGON-BIOS",

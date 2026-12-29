@@ -67,7 +67,7 @@ static void test_winlogon_policy_and_lkg(void) {
 
     char path[M68_SHELL_PATH_MAX];
     M68WinlogonGetShellPath(path, sizeof(path));
-    assert(strcmp(path, "\\APEX\\PRGNDESK.EXE") == 0);
+    assert(strcmp(path, "\\APEX\\PARAGONSHELL.EXE") == 0);
 
     /* Clean exit 0 -> STOP */
     uint32_t act = 99U;
@@ -89,7 +89,7 @@ static void test_winlogon_policy_and_lkg(void) {
 
     assert(M68WinlogonOnShellExit(200U, (uint32_t)STATUS_ACCESS_VIOLATION, &act, next, sizeof(next)) == STATUS_SUCCESS);
     assert(act == M68_ACTION_RESPAWN_SHELL);
-    assert(strcmp(next, "\\APEX\\PRGNDESK.EXE") == 0);
+    assert(strcmp(next, "\\APEX\\PARAGONSHELL.EXE") == 0);
 
     M67_WIN32K_STATS m67st;
     M67GetStats(&m67st);
@@ -108,7 +108,7 @@ static void test_winlogon_policy_and_lkg(void) {
     assert(strcmp(path, "\\APEX\\WO8QT.EXE") == 0);
     assert(M68WinlogonRollbackIfNeeded() == TRUE);
     M68WinlogonGetShellPath(path, sizeof(path));
-    assert(strcmp(path, "\\APEX\\PRGNDESK.EXE") == 0);
+    assert(strcmp(path, "\\APEX\\PARAGONSHELL.EXE") == 0);
 
     /* Mark boot good */
     M68WinlogonMarkBootSuccess();

@@ -5,7 +5,7 @@
  * KERNEL32.DLL, USER32.DLL, GDI32.DLL, ADVAPI32.DLL, SHELL32.DLL, IPHLPAPI.DLL.
  *
  * Four real persisted steps:
- *   1. Welcome to Paragon OS v0.5.3.1
+ *   1. Welcome to Paragon OS v0.5.4
  *   2. System & User Identity (ComputerName + UserName + \APEX\USERS\<User>\DOCS)
  *   3. Display (800x600/1024x768/1280x720) & Regional Timezone (UTC-8..UTC+12)
  *   4. Network Status (non-blocking IPHLPAPI.DLL) & Atomic Finish (RegFlushKey +
@@ -97,6 +97,11 @@ __declspec(dllimport) BOOL    __stdcall WriteFile(HANDLE hFile, const void *lpBu
 __declspec(dllimport) HMODULE __stdcall LoadLibraryA(const char *lpLibFileName);
 __declspec(dllimport) void   *__stdcall GetProcAddress(HMODULE hModule, const char *lpProcName);
 __declspec(dllimport) BOOL    __stdcall CreateDirectoryA(const char *lpPathName, void *lpSec);
+__declspec(dllimport) HANDLE  __stdcall CreateFileA(const char *lpFileName, DWORD dwDesiredAccess,
+                                                    DWORD dwShareMode, void *lpSec,
+                                                    DWORD dwCreationDisposition, DWORD dwFlags,
+                                                    HANDLE hTemplate);
+__declspec(dllimport) BOOL    __stdcall CloseHandle(HANDLE hObject);
 __declspec(dllimport) char   *__stdcall GetCommandLineA(void);
 __declspec(dllimport) void    __stdcall ExitProcess(DWORD uExitCode);
 
@@ -266,14 +271,14 @@ void mainCRTStartup(void) {
         ExitProcess(2);
     }
 
-    /* Step 1: Welcome to Paragon OS v0.5.3.1 */
+    /* Step 1: Welcome to Paragon OS v0.5.4 */
     M67_WND_CREATE_REQ wreq;
     oobe_zero(&wreq, sizeof(wreq));
     wreq.Style = M67_WS_VISIBLE;
     wreq.X = 80; wreq.Y = 60; wreq.Width = 640; wreq.Height = 460;
-    oobe_strcpy(wreq.Title, sizeof(wreq.Title), "Paragon OS v0.5.3.1 — First-Boot Setup");
+    oobe_strcpy(wreq.Title, sizeof(wreq.Title), "Paragon OS v0.5.4 — First-Boot Setup");
     (void)sys64_call(SYSCALL64_M67_USER_CREATE_WND, (uint64_t)(uintptr_t)&wreq, 0, 0, 0);
-    oobe_puts(hOut, "[OOBE] STEP=1_WELCOME version=0.5.3.1\r\n");
+    oobe_puts(hOut, "[OOBE] STEP=1_WELCOME version=0.5.4\r\n");
 
     /* Step 2: System & User Identity */
     char host[32];
@@ -360,6 +365,73 @@ void mainCRTStartup(void) {
     oobe_puts(hOut, "[OOBE] STEP=3_DISPLAY_REGION res=");
     oobe_puts(hOut, wbuf); oobe_puts(hOut, "x"); oobe_puts(hOut, hbuf);
     oobe_puts(hOut, " tz="); oobe_puts(hOut, tz_name); oobe_puts(hOut, "\r\n");
+
+    /* Step 3b (WO-M73): First-Boot Desktop Style & Layout Preset Selector */
+    char theme_name[32];
+    char layout_preset[32];
+    oobe_strcpy(theme_name, sizeof(theme_name), "BreezeLight");
+    oobe_strcpy(layout_preset, sizeof(layout_preset), "windows-traditional");
+    {
+        char tmp[32];
+        if (oobe_get_kv(cmdline, "--theme=", tmp, sizeof(tmp))) {
+            if (oobe_streq(tmp, "BreezeLight") || oobe_streq(tmp, "BreezeDark") || oobe_streq(tmp, "ClassicNT")) {
+                oobe_strcpy(theme_name, sizeof(theme_name), tmp);
+            }
+        }
+        if (oobe_get_kv(cmdline, "--layout=", tmp, sizeof(tmp))) {
+            if (oobe_streq(tmp, "windows-traditional") || oobe_streq(tmp, "top-bar-dock") ||
+                oobe_streq(tmp, "gnome2-split") || oobe_streq(tmp, "unity-style")) {
+                oobe_strcpy(layout_preset, sizeof(layout_preset), tmp);
+            }
+        }
+    }
+    const char *widget_style = oobe_streq(theme_name, "ClassicNT") ? "windows" : "breeze";
+    const char *wp_path = "\\APEX\\PARAGON\\WALLPAPERS\\paragon-breeze-light.svg";
+    if (oobe_streq(theme_name, "BreezeDark")) {
+        wp_path = "\\APEX\\PARAGON\\WALLPAPERS\\paragon-breeze-dark.svg";
+    } else if (oobe_streq(theme_name, "ClassicNT")) {
+        wp_path = "\\APEX\\PARAGON\\WALLPAPERS\\classic-nt.svg";
+    }
+    if (pRegCreate(HKEY_LOCAL_MACHINE, "SOFTWARE\\Paragon\\Appearance",
+                   0U, (const char *)0, 0U, KEY_ALL_ACCESS, (void *)0, &hKey, (DWORD *)0) == ERROR_SUCCESS) {
+        const char *wp_mode = "fill";
+        (void)pRegSet(hKey, "ColorScheme", 0U, REG_SZ, (const uint8_t *)theme_name, oobe_strlen(theme_name) + 1U);
+        (void)pRegSet(hKey, "WidgetStyle", 0U, REG_SZ, (const uint8_t *)widget_style, oobe_strlen(widget_style) + 1U);
+        (void)pRegSet(hKey, "Wallpaper", 0U, REG_SZ, (const uint8_t *)wp_path, oobe_strlen(wp_path) + 1U);
+        (void)pRegSet(hKey, "WallpaperMode", 0U, REG_SZ, (const uint8_t *)wp_mode, oobe_strlen(wp_mode) + 1U);
+        (void)pRegSet(hKey, "PanelPreset", 0U, REG_SZ, (const uint8_t *)layout_preset, oobe_strlen(layout_preset) + 1U);
+        (void)pRegClose(hKey);
+    }
+    /* Persist \APEX\USERS\<User>\panels.json for first-boot PARAGONSHELL.EXE */
+    int panels_written = 0;
+    {
+        char pj_path[96];
+        char pj_body[160];
+        pj_path[0] = '\0';
+        oobe_append(pj_path, sizeof(pj_path), "\\APEX\\USERS\\");
+        oobe_append(pj_path, sizeof(pj_path), user);
+        oobe_append(pj_path, sizeof(pj_path), "\\panels.json");
+        pj_body[0] = '\0';
+        oobe_append(pj_body, sizeof(pj_body), "{\"version\":1,\"preset\":\"");
+        oobe_append(pj_body, sizeof(pj_body), layout_preset);
+        oobe_append(pj_body, sizeof(pj_body), "\",\"theme\":\"");
+        oobe_append(pj_body, sizeof(pj_body), theme_name);
+        oobe_append(pj_body, sizeof(pj_body), "\"}\n");
+        HANDLE hf = CreateFileA(pj_path, 0x40000000U /* GENERIC_WRITE */, 0U, (void *)0,
+                                2U /* CREATE_ALWAYS */, 0x80U /* FILE_ATTRIBUTE_NORMAL */, (HANDLE)0);
+        if (hf && hf != (HANDLE)(uintptr_t)-1) {
+            DWORD wr = 0U;
+            if (WriteFile(hf, pj_body, oobe_strlen(pj_body), &wr, (void *)0) && wr > 0U) {
+                panels_written = 1;
+            }
+            CloseHandle(hf);
+        }
+    }
+    oobe_puts(hOut, "[OOBE] STEP=3B_DESKTOP_STYLE theme=");
+    oobe_puts(hOut, theme_name);
+    oobe_puts(hOut, " layout=");
+    oobe_puts(hOut, layout_preset);
+    oobe_puts(hOut, panels_written ? " panels_json=1\r\n" : " panels_json=0\r\n");
 
     /* Step 4: Non-Blocking Network Status (IPHLPAPI.DLL) & Atomic Finish */
     IP_ADAPTER_INFO adap;

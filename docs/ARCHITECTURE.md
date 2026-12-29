@@ -1,5 +1,7 @@
 # Paragon OS Architecture (`v0.5.3` — AMD64 NT-Oriented OS)
 
+> **Current Release:** Paragon OS **v0.5.4** (M69–M73 Paragon UX Desktop Overhaul — `PARAGONSHELL.EXE`, `PARAGONSET.EXE`, `PRGNMON.EXE`, `paragon-deco`, isolated `breeze.dll`, OOBE Desktop Style Picker). See `docs/RELEASE_NOTES_v0.5.4.md`.
+
 Paragon OS is an MIT-licensed (for original Paragon OS code; source-informed components follow repository provenance tracking and are not labeled clean-room), Windows NT-oriented 64-bit (`amd64` / `x86-64`) operating system designed and qualified for QEMU (`-machine pc` Legacy BIOS and `-machine q35` 64-bit UEFI OVMF). **AMD64 is the sole actively developed kernel target** (`Makefile`: `ARCH ?= amd64`, requiring **GNU Make `4.3+`**); the standalone i386 (`x86-32`) kernel is formally deprecated and frozen at tag `i386-freeze-v0.2.38c` (`42b154e`).
 
 ## 1. Dual Legacy BIOS & 64-Bit UEFI Boot (`M60`–`M64`)
