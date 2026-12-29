@@ -495,12 +495,10 @@ public:
     void    logDebug(const QString &msg) override { shellLog(msg); }
 
     void cycleDisplayResolution() {
-        static const int modes[3][2] = { {800, 600}, {1024, 768}, {1280, 720} };
-        m_resIdx = (m_resIdx + 1) % 3;
+        static const int modes[2][2] = { {800, 600}, {1024, 768} };
+        m_resIdx = (m_resIdx + 1) % 2;
         int w = modes[m_resIdx][0];
         int h = modes[m_resIdx][1];
-        (void)paragonSyscall(SYSCALL64_M68_SET_DISPLAY_MODE,
-                             static_cast<uint64_t>(w), static_cast<uint64_t>(h), 32ULL, 0ULL);
         handleDisplayChange(w, h);
     }
 

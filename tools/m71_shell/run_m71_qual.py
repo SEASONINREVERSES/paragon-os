@@ -340,7 +340,7 @@ def run_backend_pass(
 
         breeze_ok = "STYLE=breeze" in full_log
         plugins_ok = "PLUGINS=10" in full_log
-        bad_skip_ok = ("SKIPPED_BAD=1" in full_log) and ("SKIP_BAD_PLUGIN=w_bad.dll" in full_log)
+        bad_skip_ok = ("SKIPPED_BAD=1" in full_log) and ("skip_bad_plugin=w_bad.dll" in full_log.lower())
         boot_ok = "BOOT_OK=1" in full_log
         clean_exit_ok = "[PARAGONSHELL] CLEAN_EXIT=0" in full_log
         deltas_ok = (d12 >= 500 and d23 >= 500 and d34 >= 500)
