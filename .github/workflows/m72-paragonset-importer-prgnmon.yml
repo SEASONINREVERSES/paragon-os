@@ -178,7 +178,7 @@ jobs:
           set -euo pipefail
           VER="$(tr -d '[:space:]' < VERSION)"
           python3 -B tools/m72_apps/run_m72_qual.py \
-            --iso "build/m72-rc/release-v${VER}/apex-os-v${VER}.iso" \
+            --iso "build/m72-rc/release-v${VER}/apex-os-v${VER}-amd64.iso" \
             --disk-template "build/m72-rc/release-v${VER}/apex-os-v${VER}-disk-template.img" \
             --bundle-dir build/m72-win-bundle/bundle \
             --wine-dlls-dir build/m72-wine-dlls \
