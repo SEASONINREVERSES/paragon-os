@@ -110,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc g++ zlib1g-dev qemu-system-x86 mtools dosfstools python3
+          sudo apt-get install -y --no-install-recommends gcc g++ zlib1g-dev qemu-system-x86 mtools dosfstools python3 python3-pil fonts-dejavu-core
           make host-m72-check
           gcc -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror \
             -Ipublic/include -Ibuild/amd64/generated -DAPEX_HOST_BUILD \
