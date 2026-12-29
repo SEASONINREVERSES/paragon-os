@@ -145,22 +145,7 @@ static void flushRegistryAndBroadcast() {
 }
 
 static QPalette buildPaletteFromScheme(const PARAGON_COLOR_SCHEME &sc) {
-    QPalette pal;
-    auto col = [](uint32_t argb) -> QColor {
-        return QColor((argb >> 16) & 0xFFU, (argb >> 8) & 0xFFU, argb & 0xFFU);
-    };
-    pal.setColor(QPalette::Window,          col(sc.window.background_normal));
-    pal.setColor(QPalette::WindowText,      col(sc.window.foreground_normal));
-    pal.setColor(QPalette::Base,            col(sc.view.background_normal));
-    pal.setColor(QPalette::AlternateBase,   col(sc.view.background_alternate));
-    pal.setColor(QPalette::Text,            col(sc.view.foreground_normal));
-    pal.setColor(QPalette::Button,          col(sc.button.background_normal));
-    pal.setColor(QPalette::ButtonText,      col(sc.button.foreground_normal));
-    pal.setColor(QPalette::Highlight,       col(sc.selection.background_normal));
-    pal.setColor(QPalette::HighlightedText, col(sc.selection.foreground_normal));
-    pal.setColor(QPalette::ToolTipBase,     col(sc.tooltip.background_normal));
-    pal.setColor(QPalette::ToolTipText,     col(sc.tooltip.foreground_normal));
-    return pal;
+    return ParagonColorsToQPalette(sc);
 }
 
 /* Simple live preview swatch widget for Colors & Wallpaper */
@@ -380,7 +365,7 @@ public:
         if (ParagonPanelsPresetFromName(preset.toLatin1().constData(), &pr)) {
             ParagonPanelsInitPreset(&m_panelCfg, pr);
             char jsonBuf[4096];
-            size_t n = ParagonPanelsSerializeJson(&m_panelCfg, jsonBuf, sizeof(jsonBuf));
+            size_t n = ParagonPanelsToJson(&m_panelCfg, jsonBuf, sizeof(jsonBuf));
             if (n > 0) {
                 QFile pf(m_appDir + QStringLiteral("/panels.json"));
                 if (pf.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -649,7 +634,7 @@ private:
     QString m_appDir;
     PARAGON_COLOR_SCHEME m_lightScheme;
     PARAGON_COLOR_SCHEME m_darkScheme;
-    PARAGON_PANELS_CONFIG m_panelCfg;
+    PARAGON_PANEL_CONFIG m_panelCfg;
 
     QTabWidget *m_tabs = nullptr;
     QLabel *m_statusLabel = nullptr;

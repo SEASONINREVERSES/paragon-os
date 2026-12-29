@@ -688,9 +688,9 @@ public:
             if (ke->key() == Qt::Key_Escape && (ke->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) == (Qt::ControlModifier | Qt::ShiftModifier)) {
                 shellLog(QStringLiteral("[PARAGONSHELL] HOTKEY=CTRL_SHIFT_ESC"));
                 if (QFile::exists(QStringLiteral("\\APEX\\PRGNMON.EXE"))) {
-                    launchApp(QStringLiteral("\\APEX\\PRGNMON.EXE"));
+                    launchApp(QStringLiteral("\\APEX\\PRGNMON.EXE"), QString());
                 } else {
-                    launchApp(QStringLiteral("\\APEX\\APEXTMGR.EXE"));
+                    launchApp(QStringLiteral("\\APEX\\APEXTMGR.EXE"), QString());
                 }
                 return true;
             }
