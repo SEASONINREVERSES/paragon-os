@@ -290,6 +290,7 @@ SPEC_ARTIFACTS := $(NTDLL_DEF) $(NTDLL_STUB_O) $(USER32_DEF) $(USER32_STUB_O) $(
 FONTS_PAK    := $(BUILD_DIR)/FONTS.PAK
 FONTS_HDR    := $(GEN_DIR)/apex_fonts_data.h
 $(HOST_M42TEST): $(FONTS_HDR)
+$(HOST_M72TEST): $(FONTS_HDR)
 
 $(FONTS_PAK) $(FONTS_HDR) &: tools/mkfontpack.py
 	@mkdir -p $(GEN_DIR)
