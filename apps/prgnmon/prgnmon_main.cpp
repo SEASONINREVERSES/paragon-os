@@ -23,17 +23,13 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QFrame>
-#include <QtWidgets/QGroupBox>
 #include <QtWidgets/QHBoxLayout>
-#include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QPushButton>
-#include <QtWidgets/QSplitter>
 #include <QtWidgets/QStyleFactory>
-#include <QtWidgets/QTableWidget>
-#include <QtWidgets/QTableWidgetItem>
+#include <QtWidgets/QListWidget>
 #include <QtWidgets/QVBoxLayout>
 #include <QtWidgets/QWidget>
 
@@ -283,68 +279,48 @@ public:
         rootLay->addLayout(topBar);
 
         /* Split-Pane Main View: Left = Klog Terminal, Right = Live Telemetry Strip */
-        auto *splitter = new QSplitter(Qt::Horizontal, central);
+        auto *splitLay = new QHBoxLayout();
 
-        m_logTable = new QTableWidget(0, 6, splitter);
-        m_logTable->setHorizontalHeaderLabels({
-            QStringLiteral("Seq"),
-            QStringLiteral("Boot ms"),
-            QStringLiteral("Delta ms"),
-            QStringLiteral("Lvl"),
-            QStringLiteral("Tag"),
-            QStringLiteral("Message")
-        });
-        m_logTable->verticalHeader()->setVisible(false);
-        m_logTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        m_logTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-        m_logTable->horizontalHeader()->setStretchLastSection(true);
-        m_logTable->setColumnWidth(0, 52);
-        m_logTable->setColumnWidth(1, 70);
-        m_logTable->setColumnWidth(2, 68);
-        m_logTable->setColumnWidth(3, 52);
-        m_logTable->setColumnWidth(4, 84);
+        m_logList = new QListWidget(central);
         QFont mono(QStringLiteral("Courier New"), 9);
-        m_logTable->setFont(mono);
-        splitter->addWidget(m_logTable);
+        m_logList->setFont(mono);
+        splitLay->addWidget(m_logList, 3);
 
         /* Pinned Live Telemetry Strip */
-        auto *strip = new QWidget(splitter);
-        strip->setMinimumWidth(180);
-        strip->setMaximumWidth(220);
+        auto *strip = new QFrame(central);
+        strip->setFixedWidth(210);
         auto *stripLay = new QVBoxLayout(strip);
+        stripLay->setContentsMargins(6, 4, 6, 4);
 
-        auto *memBox = new QGroupBox(QStringLiteral("Memory & 4-State PFN"), strip);
-        auto *memLay = new QVBoxLayout(memBox);
-        m_commitLbl = new QLabel(QStringLiteral("Commit: -- / --"), memBox);
-        m_pfnLbl    = new QLabel(QStringLiteral("PFN Z/F/A/S: --"), memBox);
-        memLay->addWidget(m_commitLbl);
-        memLay->addWidget(m_pfnLbl);
-        stripLay->addWidget(memBox);
+        auto *memHdr = new QLabel(QStringLiteral("Memory & 4-State PFN"), strip);
+        m_commitLbl = new QLabel(QStringLiteral("Commit: -- / --"), strip);
+        m_pfnLbl    = new QLabel(QStringLiteral("PFN Z/F/A/S: --"), strip);
+        m_commitLbl->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        m_pfnLbl->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        stripLay->addWidget(memHdr);
+        stripLay->addWidget(m_commitLbl);
+        stripLay->addWidget(m_pfnLbl);
 
-        auto *cpuBox = new QGroupBox(QStringLiteral("RDTSC CPU & Subsystem"), strip);
-        auto *cpuLay = new QVBoxLayout(cpuBox);
-        m_rdtscLbl = new QLabel(QStringLiteral("User/Kern/IRQ/DPC: --"), cpuBox);
-        m_gdiLbl   = new QLabel(QStringLiteral("Shadow GDI: --"), cpuBox);
-        m_wlLbl    = new QLabel(QStringLiteral("WINLOGON Restarts: --"), cpuBox);
-        cpuLay->addWidget(m_rdtscLbl);
-        cpuLay->addWidget(m_gdiLbl);
-        cpuLay->addWidget(m_wlLbl);
-        stripLay->addWidget(cpuBox);
+        auto *cpuHdr = new QLabel(QStringLiteral("RDTSC CPU & Subsystem"), strip);
+        m_rdtscLbl = new QLabel(QStringLiteral("RDTSC: --"), strip);
+        m_gdiLbl   = new QLabel(QStringLiteral("Shadow GDI: --"), strip);
+        m_wlLbl    = new QLabel(QStringLiteral("WINLOGON: --"), strip);
+        m_rdtscLbl->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        m_gdiLbl->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        m_wlLbl->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        stripLay->addWidget(cpuHdr);
+        stripLay->addWidget(m_rdtscLbl);
+        stripLay->addWidget(m_gdiLbl);
+        stripLay->addWidget(m_wlLbl);
 
-        auto *poolBox = new QGroupBox(QStringLiteral("Top Kernel Pool Tags"), strip);
-        auto *poolLay = new QVBoxLayout(poolBox);
-        m_poolTable = new QTableWidget(0, 3, poolBox);
-        m_poolTable->setHorizontalHeaderLabels({ QStringLiteral("Tag"), QStringLiteral("Allocs"), QStringLiteral("Bytes") });
-        m_poolTable->verticalHeader()->setVisible(false);
-        m_poolTable->horizontalHeader()->setStretchLastSection(true);
-        m_poolTable->setColumnWidth(0, 56);
-        m_poolTable->setColumnWidth(1, 56);
-        poolLay->addWidget(m_poolTable);
-        stripLay->addWidget(poolBox, 1);
+        auto *poolHdr = new QLabel(QStringLiteral("Top Kernel Pool Tags"), strip);
+        m_poolList = new QListWidget(strip);
+        m_poolList->setFont(mono);
+        stripLay->addWidget(poolHdr);
+        stripLay->addWidget(m_poolList, 1);
 
-        splitter->addWidget(strip);
-        splitter->setSizes({ 670, 280 });
-        rootLay->addWidget(splitter, 1);
+        splitLay->addWidget(strip);
+        rootLay->addLayout(splitLay, 1);
 
         m_statusLbl = new QLabel(QStringLiteral("Replaying klog64..."), central);
         m_statusLbl->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -434,7 +410,7 @@ protected:
         if (ke->key() == Qt::Key_F) {
             QString nextTag = (m_activeTag == QStringLiteral("ALL")) ? QStringLiteral("MM64") : QStringLiteral("ALL");
             setTagFilter(nextTag);
-            monLog(QStringLiteral("[PRGNMON] FILTER=%1 SHOWN=%2").arg(m_activeTag).arg(m_logTable->rowCount()));
+            monLog(QStringLiteral("[PRGNMON] FILTER=%1 SHOWN=%2").arg(m_activeTag).arg(m_logList->count()));
             return;
         }
         if (ke->key() == Qt::Key_E) {
@@ -490,20 +466,17 @@ private:
     }
 
     void appendTableRow(const KlogRecord &r, uint32_t deltaMs) {
-        int row = m_logTable->rowCount();
-        m_logTable->insertRow(row);
-        m_logTable->setItem(row, 0, new QTableWidgetItem(QString::number(r.seq_id)));
-        m_logTable->setItem(row, 1, new QTableWidgetItem(QString::number(r.boot_ms)));
-        m_logTable->setItem(row, 2, new QTableWidgetItem(QStringLiteral("+%1").arg(deltaMs)));
-        auto *lvlItem = new QTableWidgetItem(levelName(r.level));
-        lvlItem->setForeground(levelColor(r.level));
-        m_logTable->setItem(row, 3, lvlItem);
-        m_logTable->setItem(row, 4, new QTableWidgetItem(QString::fromLatin1(r.tag)));
-        m_logTable->setItem(row, 5, new QTableWidgetItem(QString::fromLatin1(r.text)));
+        QString line = QStringLiteral("#%1 %2ms (+%3ms) [%4] [%5] %6")
+                           .arg(r.seq_id)
+                           .arg(r.boot_ms)
+                           .arg(deltaMs)
+                           .arg(levelName(r.level), QString::fromLatin1(r.tag), QString::fromLatin1(r.text));
+        auto *item = new QListWidgetItem(line, m_logList);
+        item->setForeground(levelColor(r.level));
     }
 
     void rebuildTable() {
-        m_logTable->setRowCount(0);
+        m_logList->clear();
         uint32_t prevMs = 0;
         for (size_t i = 0; i < m_records.size(); ++i) {
             const KlogRecord &r = m_records[i];
@@ -514,7 +487,7 @@ private:
             }
         }
         if (!m_paused) {
-            m_logTable->scrollToBottom();
+            m_logList->scrollToBottom();
         }
     }
 
@@ -544,11 +517,11 @@ private:
             if (req.ReturnedCount < 32U) break;
         }
         if (addedAny && !m_paused) {
-            m_logTable->scrollToBottom();
+            m_logList->scrollToBottom();
         }
         m_statusLbl->setText(QStringLiteral("Records: %1 | Shown: %2 | Filter: %3 | %4")
                                  .arg(m_records.size())
-                                 .arg(m_logTable->rowCount())
+                                 .arg(m_logList->count())
                                  .arg(m_activeTag, m_paused ? QStringLiteral("PAUSED") : QStringLiteral("LIVE")));
     }
 
@@ -598,18 +571,19 @@ private:
                              reinterpret_cast<uint64_t>(&tagCount), 0ULL);
         if (tagCount > 16U) tagCount = 16U;
         m_lastPoolTagCount = tagCount;
-        m_poolTable->setRowCount(static_cast<int>(tagCount));
+        m_poolList->clear();
         for (uint32_t i = 0; i < tagCount; ++i) {
-            m_poolTable->setItem(static_cast<int>(i), 0, new QTableWidgetItem(tagToAscii(tags[i].Tag)));
-            m_poolTable->setItem(static_cast<int>(i), 1, new QTableWidgetItem(QString::number(tags[i].ActiveAllocs)));
-            m_poolTable->setItem(static_cast<int>(i), 2, new QTableWidgetItem(QString::number(tags[i].ActiveBytes)));
+            m_poolList->addItem(QStringLiteral("%1  n=%2  %3B")
+                                    .arg(tagToAscii(tags[i].Tag))
+                                    .arg(tags[i].ActiveAllocs)
+                                    .arg(tags[i].ActiveBytes));
         }
     }
 
     QApplication &m_app;
     QString m_appDir;
-    QTableWidget *m_logTable = nullptr;
-    QTableWidget *m_poolTable = nullptr;
+    QListWidget *m_logList = nullptr;
+    QListWidget *m_poolList = nullptr;
     QPushButton *m_pauseBtn = nullptr;
     QLineEdit *m_searchEdit = nullptr;
     QLabel *m_commitLbl = nullptr;
