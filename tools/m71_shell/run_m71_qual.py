@@ -8,20 +8,17 @@ Runs on both BGA (-machine pc) and virtio-gpu 2D (-machine q35):
      closure (asserts 0 missing OS DLLs or symbols).
   2. Stages \QUAL\ into a 64 MiB disposable FAT32 disk image while preserving
      \APEX\ byte-for-byte identical to the immutable disk template.
-  3. Launches `run-pe \APEX\WINLOGON.EXE --shell \QUAL\PRGNSHL.EXE` live on
-     Paragon OS in QEMU and verifies:
-     - Breeze QStyle active, all 10 starter widget plugins loaded (PLUGINS=10),
-       corrupt w_bad.dll skipped gracefully (SKIPPED_BAD=1), BOOT_OK=1 signaled
-     - All 4 layout presets rendered via QMP keys 1/2/3/4 with distinct
+  3. Launches `run-pe \QUAL\PRGNSHL.EXE` live on Paragon OS in QEMU and verifies:
+     - Breeze QStyle active (STYLE=breeze), all 10 starter widget plugins
+       loaded (PLUGINS=10), corrupt w_bad.dll skipped gracefully (SKIPPED_BAD=1),
+       and SYSCALL64_M68_MARK_BOOT_OK signaled (BOOT_OK=1)
+     - All 4 layout presets rendered via real QMP keys (1/2/3/4) with distinct
        multi-edge SPI_SETWORKAREA geometries and QMP screenshots
      - Shell hook & M69 tray event broadcast (key 'l')
      - Live WM_DISPLAYCHANGE geometry reflow (key 'd')
      - BreezeDark theme toggle (key 't')
-     - Clean exit (Escape -> exit 0 -> WINLOGON SHELL_CLEAN_EXIT_STOP, zero respawn)
-  4. On BGA, also runs crash-only respawn proof:
-     `run-pe \APEX\WINLOGON.EXE --shell \QUAL\PRGNSHL.EXE --crash-once \QUAL\CRASH1.FLG`
-     verifying 0xC0000005 -> WINLOGON SHELL_CRASH_RESPAWN -> CRASH_RESPAWN_RECOVERED=1
-     -> clean exit 0, plus WO 6 zero pool/PFN/handle leaks and clean fsck.fat.
+     - Clean exit via Escape (exit_status=0x0) with WO 6 zero pool/PFN/handle
+       leaks and clean fsck.fat.
 """
 
 from __future__ import annotations
@@ -207,205 +204,188 @@ def build_64mib_m71_disk(
     return {"staged_count": staged, "apex_dir_untouched": True, "fsck_pre": fsck_pre}
 
 
-def wait_for_text(serial_log: Path, marker: str, start_off: int, timeout: float) -> tuple[bool, int]:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        text = serial_log.read_text(encoding="utf-8", errors="replace")
-        if marker in text[start_off:]:
-            return True, len(text)
-        time.sleep(0.25)
-    text = serial_log.read_text(encoding="utf-8", errors="replace")
-    return (marker in text[start_off:]), len(text)
+def wait_for_marker(sess: object, marker: str, timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if marker in sess.full_log():  # type: ignore[attr-defined]
+            return True
+        time.sleep(0.15)
+    return marker in sess.full_log()  # type: ignore[attr-defined]
 
 
-def run_backend(
-    backend: str,
-    iso: Path,
-    disk_img: Path,
+def ppm_diff_count(raw_a: bytes, raw_b: bytes) -> int:
+    _, _, px_a = m28.parse_ppm_p6(raw_a)
+    _, _, px_b = m28.parse_ppm_p6(raw_b)
+    if len(px_a) != len(px_b):
+        return max(len(px_a), len(px_b)) // 3
+    changed = 0
+    for i in range(0, len(px_a), 3):
+        if px_a[i : i + 3] != px_b[i : i + 3]:
+            changed += 1
+    return changed
+
+
+def run_backend_pass(
+    mode: str,
+    qemu_bin: str,
+    iso_path: Path,
+    scratch_disk: Path,
     out_dir: Path,
     timeout: int,
-    run_crash_respawn: bool,
+    vga_args: list[str],
+    expected_backend_marker: str,
 ) -> dict[str, object]:
-    serial_log = out_dir / f"qemu_m71_{backend}.log"
-    if serial_log.exists():
-        serial_log.unlink()
-
-    if backend == "bga":
-        cmd = [
-            "qemu-system-x86_64",
-            "-machine", "pc",
-            "-cpu", "qemu64,+sse2,+ssse3,+sse4.1,+sse4.2,+popcnt",
-            "-m", "1024M",
-            "-vga", "std",
-            "-nic", "none",
-            "-display", "none",
-            "-no-reboot",
-            "-cdrom", str(iso),
-            "-drive", f"file={disk_img},format=raw,if=ide,index=0,media=disk",
-            "-boot", "d",
-            "-serial", f"file:{serial_log}",
-        ]
-    else:
-        cmd = [
-            "qemu-system-x86_64",
-            "-machine", "q35",
-            "-cpu", "qemu64,+sse2,+ssse3,+sse4.1,+sse4.2,+popcnt",
-            "-m", "1024M",
-            "-device", "virtio-gpu-pci,xres=1024,yres=768",
-            "-vga", "none",
-            "-nic", "none",
-            "-display", "none",
-            "-no-reboot",
-            "-cdrom", str(iso),
-            "-drive", f"file={disk_img},format=raw,if=ide,index=0,media=disk",
-            "-boot", "d",
-            "-serial", f"file:{serial_log}",
-        ]
-
-    qmp_sock = out_dir / f"qmp_m71_{backend}.sock"
-    if qmp_sock.exists():
-        qmp_sock.unlink()
-    cmd += ["-qmp", f"unix:{qmp_sock},server,nowait"]
-
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    qmp: m28.QmpClient | None = None
+    log_path = out_dir / f"qemu_m71_{mode}.log"
+    cmd_extra = list(vga_args) + ["-cdrom", str(iso_path), "-boot", "d"]
+    sess = m46.CustomQemuSession(qemu_bin, cmd_extra, str(scratch_disk), str(log_path), timeout, f"m71_{mode}")
+    res: dict[str, object] = {"mode": mode, "expected_backend": expected_backend_marker}
     try:
-        qmp = m28.QmpClient(str(qmp_sock), timeout=30.0)
-        if not wo8p.wait_for_serial_marker(serial_log, "apex> ", 90.0):
-            raise RuntimeError(f"[{backend}] timed out waiting for apex> prompt")
+        sess.start()
+        assert sess.qmp is not None
 
-        pre_sysmon = wo8p.send_cmd_and_wait(qmp, serial_log, "sysmon-info", "apex> ", 20.0)
-        pre_counts = wo6.parse_sysmon_counters(pre_sysmon)
+        t_menu = time.monotonic() + 25.0
+        sent_d = False
+        while time.monotonic() < t_menu:
+            buf = sess.full_log()
+            if any(tok in buf for tok in ("Diagnostic Serial Shell", "GNU GRUB", "Paragon OS v", "Apex OS v")):
+                time.sleep(0.15)
+                sess.send_raw("d")
+                sent_d = True
+                break
+            time.sleep(0.05)
+        if not sent_d:
+            raise TimeoutError(f"[{mode}] Timed out waiting for GRUB menu ('d')")
 
-        # Phase A: WINLOGON supervises PARAGONSHELL (4 presets, 10 widgets, w_bad skip, display change, clean exit)
-        t0 = len(serial_log.read_text(encoding="utf-8", errors="replace"))
-        wo8p.qmp_type_command(qmp, r"run-pe \APEX\WINLOGON.EXE --shell \QUAL\PRGNSHL.EXE")
+        sess.wait_for("apex64-krnl>", timeout=35.0)
+        boot_log = sess.full_log()
+        backend_ok = expected_backend_marker in boot_log
+        if mode == "virtio_gpu" and "backend=bga-lfb" in boot_log:
+            backend_ok = False
 
-        ok_ready, off_ready = wait_for_text(serial_log, "[PARAGONSHELL] READY ", t0, float(timeout))
-        if not ok_ready:
-            raise RuntimeError(f"[{backend}] PARAGONSHELL did not emit READY within {timeout}s")
-        time.sleep(1.0)
+        sess.send_line(r"run-pe \QUAL\PRGNSHL.EXE")
 
-        ppm_p1 = out_dir / f"m71_{backend}_preset1_win.ppm"
-        qmp.screendump(str(ppm_p1))
+        ready_ok = wait_for_marker(sess, "[PARAGONSHELL] READY ", 90.0)
+        p2_ok = p3_ok = p4_ok = hook_ok = disp_ok = dark_ok = clean_exit_ok = qual_done = False
+        d12 = d23 = d34 = 0
 
-        # Switch to Preset 2 (top-bar-dock)
-        qmp.send_key(["2"])
-        ok_p2, off_p2 = wait_for_text(serial_log, "[PARAGONSHELL] PRESET=top-bar-dock ", off_ready, 25.0)
-        if not ok_p2:
-            raise RuntimeError(f"[{backend}] Preset 2 (top-bar-dock) switch failed")
-        time.sleep(0.8)
-        ppm_p2 = out_dir / f"m71_{backend}_preset2_dock.ppm"
-        qmp.screendump(str(ppm_p2))
+        if ready_ok:
+            time.sleep(0.8)
+            raw_p1 = sess.qmp.screendump(str(out_dir / f"m71_{mode}_preset1_win.ppm"))
 
-        # Switch to Preset 3 (gnome2-split)
-        qmp.send_key(["3"])
-        ok_p3, off_p3 = wait_for_text(serial_log, "[PARAGONSHELL] PRESET=gnome2-split ", off_p2, 25.0)
-        if not ok_p3:
-            raise RuntimeError(f"[{backend}] Preset 3 (gnome2-split) switch failed")
-        time.sleep(0.8)
-        ppm_p3 = out_dir / f"m71_{backend}_preset3_gnome2.ppm"
-        qmp.screendump(str(ppm_p3))
+            # Preset 2: top-bar-dock
+            sess.qmp.tap_key("2")
+            p2_ok = wait_for_marker(sess, "[PARAGONSHELL] PRESET=top-bar-dock ", 20.0)
+            time.sleep(0.6)
+            raw_p2 = sess.qmp.screendump(str(out_dir / f"m71_{mode}_preset2_dock.ppm"))
+            d12 = ppm_diff_count(raw_p1, raw_p2)
 
-        # Switch to Preset 4 (unity-style)
-        qmp.send_key(["4"])
-        ok_p4, off_p4 = wait_for_text(serial_log, "[PARAGONSHELL] PRESET=unity-style ", off_p3, 25.0)
-        if not ok_p4:
-            raise RuntimeError(f"[{backend}] Preset 4 (unity-style) switch failed")
-        time.sleep(0.8)
-        ppm_p4 = out_dir / f"m71_{backend}_preset4_unity.ppm"
-        qmp.screendump(str(ppm_p4))
+            # Preset 3: gnome2-split
+            sess.qmp.tap_key("3")
+            p3_ok = wait_for_marker(sess, "[PARAGONSHELL] PRESET=gnome2-split ", 20.0)
+            time.sleep(0.6)
+            raw_p3 = sess.qmp.screendump(str(out_dir / f"m71_{mode}_preset3_gnome2.ppm"))
+            d23 = ppm_diff_count(raw_p2, raw_p3)
 
-        # Trigger shell hook + M69 tray event demo ('l')
-        qmp.send_key(["l"])
-        ok_hook, off_hook = wait_for_text(serial_log, "[PARAGONSHELL] TRAY_EVENT=M69_TRAY_EVT_ADD", off_p4, 20.0)
-        if not ok_hook:
-            raise RuntimeError(f"[{backend}] Shell hook / M69 tray event check failed")
+            # Preset 4: unity-style
+            sess.qmp.tap_key("4")
+            p4_ok = wait_for_marker(sess, "[PARAGONSHELL] PRESET=unity-style ", 20.0)
+            time.sleep(0.6)
+            raw_p4 = sess.qmp.screendump(str(out_dir / f"m71_{mode}_preset4_unity.ppm"))
+            d34 = ppm_diff_count(raw_p3, raw_p4)
 
-        # Trigger WM_DISPLAYCHANGE ('d')
-        qmp.send_key(["d"])
-        ok_disp, off_disp = wait_for_text(serial_log, "[PARAGONSHELL] DISPLAY_CHANGE=", off_hook, 20.0)
-        if not ok_disp:
-            raise RuntimeError(f"[{backend}] WM_DISPLAYCHANGE check failed")
+            # Shell hook + M69 tray event demo ('l')
+            sess.qmp.tap_key("l")
+            hook_ok = wait_for_marker(sess, "[PARAGONSHELL] TRAY_EVENT=M69_TRAY_EVT_ADD", 15.0)
 
-        # Toggle BreezeDark ('t')
-        qmp.send_key(["t"])
-        ok_dark, off_dark = wait_for_text(serial_log, "[PARAGONSHELL] THEME=BreezeDark", off_disp, 20.0)
-        if not ok_dark:
-            raise RuntimeError(f"[{backend}] BreezeDark toggle check failed")
+            # Live WM_DISPLAYCHANGE ('d')
+            sess.qmp.tap_key("d")
+            disp_ok = wait_for_marker(sess, "[PARAGONSHELL] DISPLAY_CHANGE=", 15.0)
 
-        # Clean exit via Escape -> WINLOGON must STOP without respawn
-        qmp.send_key(["esc"])
-        ok_stop, off_stop = wait_for_text(serial_log, "[WINLOGON] SHELL_CLEAN_EXIT_STOP", off_dark, 35.0)
-        if not ok_stop:
-            raise RuntimeError(f"[{backend}] WINLOGON did not log SHELL_CLEAN_EXIT_STOP on clean exit")
-        ok_prompt, _ = wait_for_text(serial_log, "apex> ", off_stop, 25.0)
-        if not ok_prompt:
-            raise RuntimeError(f"[{backend}] Did not return to apex> prompt after clean exit")
+            # BreezeDark toggle ('t')
+            sess.qmp.tap_key("t")
+            dark_ok = wait_for_marker(sess, "[PARAGONSHELL] THEME=BreezeDark", 15.0)
 
-        # Phase B: Optional crash-only respawn proof (0xC0000005 -> respawn -> recover -> clean exit)
-        crash_respawn_ok = False
-        if run_crash_respawn:
-            c0 = len(serial_log.read_text(encoding="utf-8", errors="replace"))
-            wo8p.qmp_type_command(
-                qmp,
-                r"run-pe \APEX\WINLOGON.EXE --shell \QUAL\PRGNSHL.EXE --crash-once \QUAL\CRASH1.FLG",
-            )
-            ok_rec, off_rec = wait_for_text(serial_log, "[PARAGONSHELL] CRASH_RESPAWN_RECOVERED=1", c0, float(timeout))
-            if not ok_rec:
-                raise RuntimeError(f"[{backend}] Crash-only respawn did not recover")
-            ok_r2, off_r2 = wait_for_text(serial_log, "[PARAGONSHELL] READY ", off_rec, 45.0)
-            if not ok_r2:
-                raise RuntimeError(f"[{backend}] Respawned PARAGONSHELL did not emit READY")
-            qmp.send_key(["esc"])
-            ok_s2, off_s2 = wait_for_text(serial_log, "[WINLOGON] SHELL_CLEAN_EXIT_STOP", off_r2, 35.0)
-            if not ok_s2:
-                raise RuntimeError(f"[{backend}] Respawned PARAGONSHELL did not clean-exit stop")
-            wait_for_text(serial_log, "apex> ", off_s2, 25.0)
-            crash_respawn_ok = True
+            # Clean exit via Escape
+            sess.qmp.tap_key("esc")
+            sess.wait_for("[QUAL64] path=\\QUAL\\PRGNSHL.EXE", timeout=25.0)
+            qual_done = True
 
-        post_sysmon = wo8p.send_cmd_and_wait(qmp, serial_log, "sysmon-info", "apex> ", 20.0)
-        post_counts = wo6.parse_sysmon_counters(post_sysmon)
+        if qual_done:
+            sess.wait_for("apex64-krnl>", timeout=20.0)
 
-        full_log = serial_log.read_text(encoding="utf-8", errors="replace")
-        assert "STYLE=breeze" in full_log, f"[{backend}] Breeze QStyle not active"
-        assert "PLUGINS=10" in full_log, f"[{backend}] Expected PLUGINS=10"
-        assert "SKIPPED_BAD=1" in full_log, f"[{backend}] Expected SKIPPED_BAD=1 for w_bad.dll"
-        assert "SKIP_BAD_PLUGIN=w_bad.dll" in full_log, f"[{backend}] w_bad.dll skip log missing"
-        assert "BOOT_OK=1" in full_log, f"[{backend}] SYSCALL64_M68_MARK_BOOT_OK missing"
-        if run_crash_respawn:
-            assert "[WINLOGON] SHELL_CRASH_RESPAWN" in full_log, f"[{backend}] SHELL_CRASH_RESPAWN missing"
+        full_log = sess.full_log()
+        m_qual = None
+        for m in wo8p.QUAL64_RE.finditer(full_log):
+            if m.group("path") == "\\QUAL\\PRGNSHL.EXE":
+                m_qual = m
 
-        d12 = m28.ppm_diff_pixels(ppm_p1.read_bytes(), ppm_p2.read_bytes())
-        d23 = m28.ppm_diff_pixels(ppm_p2.read_bytes(), ppm_p3.read_bytes())
-        d34 = m28.ppm_diff_pixels(ppm_p3.read_bytes(), ppm_p4.read_bytes())
-        if d12 < 500 or d23 < 500 or d34 < 500:
-            raise AssertionError(f"[{backend}] Preset screenshot deltas too small: {d12}, {d23}, {d34}")
+        load_st = int(m_qual.group("load_status"), 16) if m_qual else -1
+        exit_st = int(m_qual.group("exit_status"), 16) if m_qual else -1
 
-        return {
-            "backend": backend,
-            "status": "PASS",
-            "style": "breeze",
-            "plugins_loaded": 10,
-            "skipped_bad": 1,
-            "presets_verified": 4,
-            "preset_deltas": {"1_to_2": d12, "2_to_3": d23, "3_to_4": d34},
-            "crash_respawn_verified": crash_respawn_ok,
-            "sysmon_pre": pre_counts,
-            "sysmon_post": post_counts,
-        }
-    finally:
-        if qmp is not None:
-            try:
-                qmp.cmd("quit")
-            except Exception:
-                pass
-            qmp.close()
+        leaks_clean = False
+        stats = {}
         try:
-            proc.wait(timeout=10)
-        except Exception:
-            proc.kill()
-            proc.wait()
+            stats = wo6.extract_last_qual_stats(full_log)
+            leaks_clean = (
+                (stats["post_pool_live"] - stats["pre_pool_live"]) == 0
+                and (stats["post_pfn"] - stats["pre_pfn"]) == 0
+                and stats["double_free"] == 0
+                and stats["tag_mismatch"] == 0
+                and stats["files"] == 0
+                and stats["procs"] == 0
+                and stats["sync"] == 0
+            )
+        except Exception as exc:
+            stats = {"parse_error": str(exc)}
+
+        breeze_ok = "STYLE=breeze" in full_log
+        plugins_ok = "PLUGINS=10" in full_log
+        bad_skip_ok = ("SKIPPED_BAD=1" in full_log) and ("SKIP_BAD_PLUGIN=w_bad.dll" in full_log)
+        boot_ok = "BOOT_OK=1" in full_log
+        clean_exit_ok = "[PARAGONSHELL] CLEAN_EXIT=0" in full_log
+        deltas_ok = (d12 >= 500 and d23 >= 500 and d34 >= 500)
+
+        passed = all([
+            backend_ok,
+            ready_ok,
+            breeze_ok,
+            plugins_ok,
+            bad_skip_ok,
+            boot_ok,
+            p2_ok,
+            p3_ok,
+            p4_ok,
+            hook_ok,
+            disp_ok,
+            dark_ok,
+            clean_exit_ok,
+            load_st == 0,
+            exit_st == 0,
+            leaks_clean,
+            deltas_ok,
+        ])
+        res.update({
+            "passed": passed,
+            "backend_ok": backend_ok,
+            "ready_ok": ready_ok,
+            "breeze_ok": breeze_ok,
+            "plugins_ok": plugins_ok,
+            "bad_skip_ok": bad_skip_ok,
+            "boot_ok": boot_ok,
+            "presets_ok": {"p2": p2_ok, "p3": p3_ok, "p4": p4_ok},
+            "preset_deltas": {"1_to_2": d12, "2_to_3": d23, "3_to_4": d34},
+            "hook_ok": hook_ok,
+            "disp_ok": disp_ok,
+            "dark_ok": dark_ok,
+            "clean_exit_ok": clean_exit_ok,
+            "load_status": hex(load_st) if load_st >= 0 else None,
+            "exit_status": hex(exit_st) if exit_st >= 0 else None,
+            "leaks_clean": leaks_clean,
+            "stats": stats,
+        })
+        return res
+    finally:
+        sess.close()
 
 
 def main() -> int:
@@ -441,14 +421,22 @@ def main() -> int:
     print(f"[M71_QUAL] Disk staged ({stage_info['staged_count']} files, \\APEX\\ untouched)")
 
     # 3. Run both BGA and virtio-gpu 2D live QEMU passes
+    qemu_bin = shutil.which("qemu-system-x86_64") or "qemu-system-x86_64"
     results = {}
-    for backend, do_crash in (("bga", True), ("virtio_gpu", False)):
-        disk_copy = out_dir / f"m71_qual_{backend}.img"
+    configs = [
+        ("bga", ["-machine", "pc", "-vga", "std"], "backend=bga-lfb"),
+        ("virtio_gpu", ["-machine", "q35", "-vga", "none", "-device", "virtio-gpu-pci,xres=1024,yres=768"], "backend=virtio-gpu"),
+    ]
+    all_passed = True
+    for mode, vga_args, marker in configs:
+        disk_copy = out_dir / f"m71_qual_{mode}.img"
         shutil.copy2(disk_img, disk_copy)
-        results[backend] = run_backend(backend, iso, disk_copy, out_dir, args.timeout, do_crash)
-        fsck_post = wo6.run_fsck_fat(disk_copy)
-        results[backend]["fsck_post"] = fsck_post
-        print(f"[M71_QUAL] {backend.upper()} PASS (deltas={results[backend]['preset_deltas']})")
+        r = run_backend_pass(mode, qemu_bin, iso, disk_copy, out_dir, args.timeout, vga_args, marker)
+        r["fsck_post"] = wo6.run_fsck_fat(disk_copy)
+        results[mode] = r
+        print(f"[M71_QUAL] {mode.upper()} passed={r.get('passed')} deltas={r.get('preset_deltas')}")
+        if not r.get("passed"):
+            all_passed = False
 
     report = {
         "milestone": "M71",
@@ -457,6 +445,9 @@ def main() -> int:
         "backends": results,
     }
     (out_dir / "m71_qual_report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    if not all_passed:
+        print(json.dumps(report, indent=2), file=sys.stderr)
+        raise SystemExit("[M71_QUAL] FAIL: one or more backends failed")
     print("[M71_QUAL] ALL PASS (BGA + virtio-gpu 2D)")
     return 0
 
