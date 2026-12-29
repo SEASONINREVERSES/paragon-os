@@ -112,23 +112,7 @@ static void shellLog(const QString &line) {
 }
 
 static QPalette buildPaletteFromScheme(const PARAGON_COLOR_SCHEME &sc) {
-    auto col = [](uint32_t argb) -> QColor {
-        return QColor((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
-    };
-    QPalette pal;
-    pal.setColor(QPalette::Window,          col(sc.window_bg));
-    pal.setColor(QPalette::WindowText,      col(sc.window_fg));
-    pal.setColor(QPalette::Base,            col(sc.view_bg));
-    pal.setColor(QPalette::AlternateBase,   col(sc.view_alt_bg));
-    pal.setColor(QPalette::Text,            col(sc.view_fg));
-    pal.setColor(QPalette::Button,          col(sc.button_bg));
-    pal.setColor(QPalette::ButtonText,      col(sc.button_fg));
-    pal.setColor(QPalette::Highlight,       col(sc.selection_bg));
-    pal.setColor(QPalette::HighlightedText, col(sc.selection_fg));
-    pal.setColor(QPalette::ToolTipBase,     col(sc.tooltip_bg));
-    pal.setColor(QPalette::ToolTipText,     col(sc.tooltip_fg));
-    pal.setColor(QPalette::Link,            col(sc.accent));
-    return pal;
+    return ParagonColorsToQPalette(sc);
 }
 
 static bool queryOobeRegString(const char *keyPath, const char *valName, QString &out) {
@@ -656,17 +640,17 @@ private:
     }
 
     void loadColorSchemes() {
-        ParagonColorsInitBreezeLight(&m_lightScheme);
-        ParagonColorsInitBreezeDark(&m_darkScheme);
+        ParagonColorsInitLight(&m_lightScheme);
+        ParagonColorsInitDark(&m_darkScheme);
         QFile fLight(m_appDir + QStringLiteral("/BreezeLight.colors"));
         if (fLight.open(QIODevice::ReadOnly)) {
             QByteArray data = fLight.readAll();
-            (void)ParagonColorsParse(data.constData(), static_cast<size_t>(data.size()), &m_lightScheme);
+            (void)ParagonColorsParseIni(data.constData(), static_cast<size_t>(data.size()), &m_lightScheme);
         }
         QFile fDark(m_appDir + QStringLiteral("/BreezeDark.colors"));
         if (fDark.open(QIODevice::ReadOnly)) {
             QByteArray data = fDark.readAll();
-            (void)ParagonColorsParse(data.constData(), static_cast<size_t>(data.size()), &m_darkScheme);
+            (void)ParagonColorsParseIni(data.constData(), static_cast<size_t>(data.size()), &m_darkScheme);
         }
     }
 
