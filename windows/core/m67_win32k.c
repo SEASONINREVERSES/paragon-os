@@ -12,6 +12,7 @@
 
 #include "apex_m67.h"
 #include "apex_m69.h"
+#include "apex_m74_swar.h"
 
 #ifdef APEX_HOST_BUILD
 #include <stdlib.h>
@@ -411,10 +412,12 @@ void Gdi67CompositeArgbOver(uint32_t *dst, int32_t dst_w, int32_t dst_h,
             if (dy < 0 || dy >= dst_h) continue;
             uint32_t *drow = dst + (SIZE_T)dy * (SIZE_T)dst_w;
             const uint32_t *srow = src + (SIZE_T)sy * (SIZE_T)src_w;
-            for (int32_t sx = 0; sx < src_w; ++sx) {
-                int32_t dx = dst_x + sx;
-                if (dx < 0 || dx >= dst_w) continue;
-                drow[dx] = srow[sx];
+            int32_t sx0 = (dst_x < 0) ? -dst_x : 0;
+            int32_t sx1 = (dst_x + src_w > dst_w) ? (dst_w - dst_x) : src_w;
+            if (sx0 < sx1) {
+                M74SwarCopyOpaqueSpan(drow + (SIZE_T)(dst_x + sx0),
+                                      srow + (SIZE_T)sx0,
+                                      (uint32_t)(sx1 - sx0));
             }
         }
         g_Stats.OpaqueFastPathBlits++;
@@ -451,6 +454,217 @@ void Gdi67CompositeArgbOver(uint32_t *dst, int32_t dst_w, int32_t dst_h,
         }
     }
     g_Stats.LayeredComposites++;
+}
+
+
+/* ============================================================================
+ * Milestone 74 (v0.5.5): Ring 0 64-Bit Integer SWAR Premultiplied Compositor
+ * & 'Sw74' Dirty-Rect Coalescer (Zero FP/SSE/XMM instructions in Ring 0)
+ * ============================================================================ */
+
+static uint32_t g_Sw74BytesLive = 0U;
+
+uint32_t M74GetSw74BytesLive(void) {
+    return g_Sw74BytesLive;
+}
+
+void Gdi67CompositePremulArgbOverSwar(uint32_t *dst, int32_t dst_w, int32_t dst_h,
+                                      const uint32_t *src, int32_t src_w, int32_t src_h,
+                                      int32_t dst_x, int32_t dst_y) {
+    if (!dst || !src || dst_w <= 0 || dst_h <= 0 || src_w <= 0 || src_h <= 0) return;
+    int32_t sy0 = (dst_y < 0) ? -dst_y : 0;
+    int32_t sy1 = (dst_y + src_h > dst_h) ? (dst_h - dst_y) : src_h;
+    int32_t sx0 = (dst_x < 0) ? -dst_x : 0;
+    int32_t sx1 = (dst_x + src_w > dst_w) ? (dst_w - dst_x) : src_w;
+    if (sy0 >= sy1 || sx0 >= sx1) return;
+
+    uint32_t span = (uint32_t)(sx1 - sx0);
+    for (int32_t sy = sy0; sy < sy1; ++sy) {
+        uint32_t *drow = dst + (SIZE_T)(dst_y + sy) * (SIZE_T)dst_w + (SIZE_T)(dst_x + sx0);
+        const uint32_t *srow = src + (SIZE_T)sy * (SIZE_T)src_w + (SIZE_T)sx0;
+        M74SwarBlendPremulOverSpan(drow, srow, span);
+    }
+    g_Stats.LayeredComposites++;
+}
+
+void Gdi67CompositePremulArgbOverScalar(uint32_t *dst, int32_t dst_w, int32_t dst_h,
+                                        const uint32_t *src, int32_t src_w, int32_t src_h,
+                                        int32_t dst_x, int32_t dst_y) {
+    if (!dst || !src || dst_w <= 0 || dst_h <= 0 || src_w <= 0 || src_h <= 0) return;
+    int32_t sy0 = (dst_y < 0) ? -dst_y : 0;
+    int32_t sy1 = (dst_y + src_h > dst_h) ? (dst_h - dst_y) : src_h;
+    int32_t sx0 = (dst_x < 0) ? -dst_x : 0;
+    int32_t sx1 = (dst_x + src_w > dst_w) ? (dst_w - dst_x) : src_w;
+    if (sy0 >= sy1 || sx0 >= sx1) return;
+
+    for (int32_t sy = sy0; sy < sy1; ++sy) {
+        uint32_t *drow = dst + (SIZE_T)(dst_y + sy) * (SIZE_T)dst_w + (SIZE_T)(dst_x + sx0);
+        const uint32_t *srow = src + (SIZE_T)sy * (SIZE_T)src_w + (SIZE_T)sx0;
+        for (int32_t i = 0; i < (sx1 - sx0); ++i) {
+            drow[i] = M74ScalarBlendPremulOver(drow[i], srow[i]);
+        }
+    }
+    g_Stats.LayeredComposites++;
+}
+
+NTSTATUS M74DirtyQueueInit(M74_DIRTY_QUEUE *q, uint32_t capacity, int32_t bounds_w, int32_t bounds_h) {
+    if (!q || bounds_w <= 0 || bounds_h <= 0) return STATUS_INVALID_PARAMETER;
+    if (capacity == 0U) capacity = M74_DIRTY_DEFAULT_CAP;
+    if (capacity > M74_DIRTY_MAX_CAP) capacity = M74_DIRTY_MAX_CAP;
+
+    m67_zero(q, sizeof(*q));
+    uint32_t bytes = capacity * (uint32_t)sizeof(M74_DIRTY_RECT);
+    M74_DIRTY_RECT *buf = (M74_DIRTY_RECT *)m67_alloc((SIZE_T)bytes, M74_POOL_TAG_SWAR);
+    if (!buf) return STATUS_INSUFFICIENT_RESOURCES;
+    m67_zero(buf, (SIZE_T)bytes);
+
+    q->Rects      = buf;
+    q->Capacity   = capacity;
+    q->AllocBytes = bytes;
+    q->BoundsW    = bounds_w;
+    q->BoundsH    = bounds_h;
+    g_Sw74BytesLive += bytes;
+    return STATUS_SUCCESS;
+}
+
+void M74DirtyQueueDestroy(M74_DIRTY_QUEUE *q) {
+    if (!q) return;
+    if (q->Rects) {
+        m67_free(q->Rects, M74_POOL_TAG_SWAR);
+        if (g_Sw74BytesLive >= q->AllocBytes) g_Sw74BytesLive -= q->AllocBytes;
+        else g_Sw74BytesLive = 0U;
+    }
+    m67_zero(q, sizeof(*q));
+}
+
+void M74DirtyQueueReset(M74_DIRTY_QUEUE *q) {
+    if (!q) return;
+    q->Count = 0U;
+}
+
+void M74DirtyQueueSetBounds(M74_DIRTY_QUEUE *q, int32_t bounds_w, int32_t bounds_h) {
+    if (!q || bounds_w <= 0 || bounds_h <= 0) return;
+    q->BoundsW = bounds_w;
+    q->BoundsH = bounds_h;
+}
+
+static BOOLEAN m74_rects_touch_or_overlap(const M74_DIRTY_RECT *a, const M74_DIRTY_RECT *b) {
+    int32_t ax1 = a->X + a->W, ay1 = a->Y + a->H;
+    int32_t bx1 = b->X + b->W, by1 = b->Y + b->H;
+    return (a->X <= bx1 && ax1 >= b->X && a->Y <= by1 && ay1 >= b->Y) ? TRUE : FALSE;
+}
+
+static BOOLEAN m74_rect_contains(const M74_DIRTY_RECT *outer, const M74_DIRTY_RECT *inner) {
+    return (inner->X >= outer->X &&
+            inner->Y >= outer->Y &&
+            (inner->X + inner->W) <= (outer->X + outer->W) &&
+            (inner->Y + inner->H) <= (outer->Y + outer->H)) ? TRUE : FALSE;
+}
+
+static void m74_rect_union(M74_DIRTY_RECT *dst, const M74_DIRTY_RECT *src) {
+    int32_t x0 = (dst->X < src->X) ? dst->X : src->X;
+    int32_t y0 = (dst->Y < src->Y) ? dst->Y : src->Y;
+    int32_t x1 = ((dst->X + dst->W) > (src->X + src->W)) ? (dst->X + dst->W) : (src->X + src->W);
+    int32_t y1 = ((dst->Y + dst->H) > (src->Y + src->H)) ? (dst->Y + dst->H) : (src->Y + src->H);
+    dst->X = x0;
+    dst->Y = y0;
+    dst->W = x1 - x0;
+    dst->H = y1 - y0;
+}
+
+BOOLEAN M74DirtyQueueAddRect(M74_DIRTY_QUEUE *q, int32_t x, int32_t y, int32_t w, int32_t h) {
+    if (!q || !q->Rects || q->Capacity == 0U || w <= 0 || h <= 0) return FALSE;
+
+    int32_t x0 = (x < 0) ? 0 : x;
+    int32_t y0 = (y < 0) ? 0 : y;
+    int32_t x1 = x + w;
+    int32_t y1 = y + h;
+    if (x1 > q->BoundsW) x1 = q->BoundsW;
+    if (y1 > q->BoundsH) y1 = q->BoundsH;
+    if (x0 >= x1 || y0 >= y1) return FALSE;
+
+    M74_DIRTY_RECT cur;
+    cur.X = x0;
+    cur.Y = y0;
+    cur.W = x1 - x0;
+    cur.H = y1 - y0;
+
+    q->SubmittedRects++;
+
+    /* Fast containment check */
+    for (uint32_t i = 0U; i < q->Count; ++i) {
+        if (m74_rect_contains(&q->Rects[i], &cur)) {
+            q->CoalescedMerges++;
+            return TRUE;
+        }
+    }
+
+    /* Iteratively absorb any existing rects that overlap or touch cur */
+    BOOLEAN merged_any = TRUE;
+    while (merged_any) {
+        merged_any = FALSE;
+        for (uint32_t i = 0U; i < q->Count; ) {
+            if (m74_rects_touch_or_overlap(&q->Rects[i], &cur)) {
+                m74_rect_union(&cur, &q->Rects[i]);
+                q->Rects[i] = q->Rects[q->Count - 1U];
+                q->Count--;
+                q->CoalescedMerges++;
+                merged_any = TRUE;
+            } else {
+                ++i;
+            }
+        }
+    }
+
+    if (q->Count < q->Capacity) {
+        q->Rects[q->Count++] = cur;
+        return TRUE;
+    }
+
+    /* Capacity full: merge cur into the existing rect causing minimal bounding-box area growth */
+    uint32_t best_idx = 0U;
+    uint64_t best_cost = ~0ULL;
+    for (uint32_t i = 0U; i < q->Count; ++i) {
+        M74_DIRTY_RECT u = q->Rects[i];
+        m74_rect_union(&u, &cur);
+        uint64_t u_area = (uint64_t)u.W * (uint64_t)u.H;
+        uint64_t old_area = (uint64_t)q->Rects[i].W * (uint64_t)q->Rects[i].H;
+        uint64_t cost = (u_area >= old_area) ? (u_area - old_area) : 0ULL;
+        if (cost < best_cost) {
+            best_cost = cost;
+            best_idx = i;
+        }
+    }
+    m74_rect_union(&q->Rects[best_idx], &cur);
+    q->CoalescedMerges++;
+    return TRUE;
+}
+
+uint32_t M74DirtyQueueFlush(M74_DIRTY_QUEUE *q, M74_PRESENT_RECT_FN present_fn) {
+    if (!q || !q->Rects) return 0U;
+    uint32_t n = q->Count;
+    for (uint32_t i = 0U; i < n; ++i) {
+        if (present_fn) {
+            present_fn((LONG)q->Rects[i].X, (LONG)q->Rects[i].Y,
+                       (LONG)q->Rects[i].W, (LONG)q->Rects[i].H);
+        }
+    }
+    q->Count = 0U;
+    q->FlushedRects += n;
+    q->FlushCalls++;
+    return n;
+}
+
+void M74DirtyQueueGetStats(const M74_DIRTY_QUEUE *q, M74_DIRTY_STATS *out_stats) {
+    if (!out_stats) return;
+    m67_zero(out_stats, sizeof(*out_stats));
+    out_stats->Sw74BytesLive = g_Sw74BytesLive;
+    if (!q) return;
+    out_stats->SubmittedRects  = q->SubmittedRects;
+    out_stats->CoalescedMerges = q->CoalescedMerges;
+    out_stats->FlushedRects    = q->FlushedRects;
+    out_stats->FlushCalls      = q->FlushCalls;
+    out_stats->ActiveRects     = q->Count;
 }
 
 /* ============================================================================

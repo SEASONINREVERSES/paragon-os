@@ -15,6 +15,7 @@ static ULONG    g_GopWidth      = 0U;
 static ULONG    g_GopHeight     = 0U;
 static ULONG    g_GopPitchBytes = 0U;
 static ULONG    g_GopBpp        = 0U;
+static ULONG    g_GopFlushCount = 0U;
 
 void GopFbRegisterBootFramebuffer(uint64_t phys_addr, ULONG width, ULONG height, ULONG pitch_bytes, ULONG bpp) {
     g_GopRegistered = FALSE;
@@ -75,4 +76,16 @@ NTSTATUS GopFbInitialize(PVIDEO_MODE_INFO out_mode) {
     out_mode->Backend        = VideoBackendUefiGop;
     return STATUS_SUCCESS;
 #endif
+}
+
+void GopFbPresentRect(LONG x, LONG y, LONG w, LONG h) {
+    if (!g_GopRegistered || w <= 0 || h <= 0) return;
+    (void)x;
+    (void)y;
+    __asm__ volatile("" ::: "memory");
+    g_GopFlushCount++;
+}
+
+ULONG GopFbGetFlushCount(void) {
+    return g_GopFlushCount;
 }

@@ -1,0 +1,107 @@
+name: M74 2D Compositing & DPI-Tiered Atlas Performance Gate
+
+on:
+  push:
+    branches: [ main, m74-2d-compositing-perf ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  m74-2d-compositing-perf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install toolchain, MinGW-w64, GRUB, and QEMU
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc g++ binutils nasm mtools dosfstools xorriso \
+            grub-pc-bin grub-efi-amd64-bin grub-common \
+            gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
+            qemu-system-x86 python3 python3-pil fonts-dejavu-core
+
+      - name: Run M74 host ASan + UBSan suite (SWAR + SSE2 + Sw74 + AtlasCache)
+        run: |
+          mkdir -p build/host
+          gcc -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Ipublic/include -DAPEX_HOST_BUILD -c windows/core/m67_win32k.c -o build/host/m74_m67.o
+          gcc -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Ipublic/include -DAPEX_HOST_BUILD -c windows/core/paragon_deco.c -o build/host/m74_deco.o
+          g++ -std=c++17 -O2 -g -msse2 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Ipublic/include -DAPEX_HOST_BUILD \
+            tools/m74_perf/host_m74_test.cpp lib/paragon_theme/atlas_cache.cpp \
+            build/host/m74_m67.o build/host/m74_deco.o \
+            -o build/host/host_m74_test
+          ./build/host/host_m74_test
+          python3 -B tools/m74_perf/run_m74_bench.py --self-test
+
+      - name: Build Paragon OS AMD64, run host-check, and verify Ring 0 Zero-FP/SSE & DLL ABI contracts
+        run: |
+          make -j$(nproc) ARCH=amd64 all
+          make -j$(nproc) host-check
+          python3 -B - << 'PYEOF'
+          import glob, re, struct, subprocess, sys
+          from pathlib import Path
+
+          # 1. Zero FP/SSE/XMM instructions in Ring 0 compositing & video objects
+          obj_names = ["m67_win32k.o", "paragon_deco.o", "bga_fb.o", "gop_fb.o", "virtio_gpu.o"]
+          bad = re.compile(r"\b(xmm\d+|ymm\d+|zmm\d+|mm\d+|st\(\d+\)|movaps|movups|movdqa|movdqu|movss|movsd|addss|addsd|mulss|mulsd|fld|fst|fadd|fmul)\b")
+          for name in obj_names:
+              matches = glob.glob(f"build/amd64/**/{name}", recursive=True)
+              assert matches, f"Missing Ring 0 object: {name}"
+              for obj in matches:
+                  out = subprocess.check_output(["objdump", "-d", obj], text=True)
+                  hits = [ln.strip() for ln in out.splitlines() if bad.search(ln)]
+                  if hits:
+                      print(f"[FAIL] FP/SSE/XMM instruction found in Ring 0 object {obj}:")
+                      for h in hits[:10]:
+                          print("  ", h)
+                      sys.exit(1)
+                  print(f"[PASS] Ring 0 zero-FP/SSE audit: {obj}")
+
+          # 2. GDI32.DLL 2-section invariant
+          b = Path("build/amd64/GDI32.DLL").read_bytes()
+          pe = struct.unpack_from("<I", b, 0x3C)[0]
+          nsect = struct.unpack_from("<H", b, pe + 6)[0]
+          opt_sz = struct.unpack_from("<H", b, pe + 20)[0]
+          sect_off = pe + 24 + opt_sz
+          names = [b[sect_off + i*40 : sect_off + i*40 + 8].rstrip(b"\x00").decode() for i in range(nsect)]
+          assert nsect == 2 and names == [".text", ".edata"], f"GDI32.DLL 2-section invariant violated: {names}"
+          print(f"[PASS] GDI32.DLL 2-section invariant: {names}")
+          PYEOF
+          python3 -B tools/verify_dll_contracts.py --dir build/amd64
+
+      - name: Build M74 diag boot ISO and run dual-backend QEMU QMP benchmark (pc BGA + q35 virtio-gpu)
+        run: |
+          mkdir -p iso_m74/boot/grub
+          cp build/amd64/apex_krnl64.elf iso_m74/boot/apex_krnl64.elf
+          cat > iso_m74/boot/grub/grub.cfg << 'GRUBEOF'
+          serial --unit=0 --speed=115200
+          terminal_output serial
+          set timeout=0
+          set default=0
+          menuentry "Paragon OS amd64 M74 Diag" {
+              multiboot /boot/apex_krnl64.elf apex_mode=diag
+              boot
+          }
+          GRUBEOF
+          grub-mkrescue -o build/amd64/apex_os_amd64.iso iso_m74
+          python3 -B tools/m74_perf/run_m74_bench.py \
+            --machines pc,q35 \
+            --iso build/amd64/apex_os_amd64.iso \
+            --out-dir build/m74_perf_report \
+            --timeout 90
+          cat build/m74_perf_report/m74_perf_report.json
+
+      - name: Upload M74 performance report & visual parity screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m74-2d-compositing-perf-artifacts
+          path: build/m74_perf_report/
+          if-no-files-found: warn

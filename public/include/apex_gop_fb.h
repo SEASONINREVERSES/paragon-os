@@ -7,5 +7,7 @@
 void     GopFbRegisterBootFramebuffer(uint64_t phys_addr, ULONG width, ULONG height, ULONG pitch_bytes, ULONG bpp);
 BOOLEAN  GopFbIsAvailable(void);
 NTSTATUS GopFbInitialize(PVIDEO_MODE_INFO out_mode);
+void     GopFbPresentRect(LONG x, LONG y, LONG w, LONG h);
+ULONG    GopFbGetFlushCount(void);
 
 #endif /* APEX_GOP_FB_H */

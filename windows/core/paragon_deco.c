@@ -10,6 +10,7 @@
  * ============================================================================ */
 
 #include "apex_m69.h"
+#include "apex_m74_swar.h"
 
 #ifdef APEX_HOST_BUILD
 #include <stdlib.h>
@@ -507,13 +508,14 @@ void ParagonDecoPaintFrameToBuffer(uint32_t *dst, int32_t dst_w, int32_t dst_h,
             for (int32_t dy = 0; dy < bh; ++dy) {
                 int32_t py = by + dy;
                 if (py < 0 || py >= dst_h) continue;
-                for (int32_t dx = 0; dx < bw; ++dx) {
-                    int32_t px = bx + dx;
-                    if (px < 0 || px >= dst_w) continue;
-                    uint32_t spx = g_DecoAtlasPixels[(SIZE_T)(sy0 + (uint32_t)dy) * (SIZE_T)aw +
-                                                     (SIZE_T)(sx0 + (uint32_t)dx)];
-                    uint32_t dpx = dst[(SIZE_T)py * (SIZE_T)dst_w + (SIZE_T)px];
-                    dst[(SIZE_T)py * (SIZE_T)dst_w + (SIZE_T)px] = m69_blend_premul_over(dpx, spx);
+                int32_t dx0 = (bx < 0) ? -bx : 0;
+                int32_t dx1 = (bx + bw > dst_w) ? (dst_w - bx) : bw;
+                if (dx0 < dx1) {
+                    uint32_t *dspan = dst + (SIZE_T)py * (SIZE_T)dst_w + (SIZE_T)(bx + dx0);
+                    const uint32_t *sspan = g_DecoAtlasPixels +
+                                            (SIZE_T)(sy0 + (uint32_t)dy) * (SIZE_T)aw +
+                                            (SIZE_T)(sx0 + (uint32_t)dx0);
+                    M74SwarBlendPremulOverSpan(dspan, sspan, (uint32_t)(dx1 - dx0));
                 }
             }
         } else {
@@ -636,10 +638,10 @@ BOOLEAN M69CursorCompositeToBuffer(uint32_t *dst, int32_t dst_w, int32_t dst_h,
         if (py < 0 || py >= dst_h) continue;
         uint32_t *drow = dst + (SIZE_T)py * (SIZE_T)dst_w;
         const uint32_t *srow = s->Pixels + (SIZE_T)r * (SIZE_T)s->Width;
-        for (uint32_t c = 0U; c < s->Width; ++c) {
-            int32_t px = x0 + (int32_t)c;
-            if (px < 0 || px >= dst_w) continue;
-            drow[px] = m69_blend_premul_over(drow[px], srow[c]);
+        int32_t c0 = (x0 < 0) ? -x0 : 0;
+        int32_t c1 = (x0 + (int32_t)s->Width > dst_w) ? (dst_w - x0) : (int32_t)s->Width;
+        if (c0 < c1) {
+            M74SwarBlendPremulOverSpan(drow + (SIZE_T)(x0 + c0), srow + (SIZE_T)c0, (uint32_t)(c1 - c0));
         }
     }
     if (out_x0) *out_x0 = x0;

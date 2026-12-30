@@ -77,6 +77,10 @@ NTSTATUS         VirtioGpuSetMode(ULONG width, ULONG height, PVIDEO_MODE_INFO ou
 PVIDEO_MODE_INFO VideoGetModeInfo(void);
 void             VideoPresentRect(LONG x, LONG y, LONG w, LONG h);
 void             VideoPresentFull(void);
+void             VideoBeginPresentBatch(void);
+ULONG            VideoEndPresentBatch(void);
+ULONG            VideoGetPresentCount(void);
+void             VideoGetPresentStats(ULONG *out_submitted, ULONG *out_flushed, ULONG *out_coalesced);
 void             VideoSetVirtioGpuMode(ULONG mode);
 ULONG            VideoGetVirtioGpuMode(void);
 PCSTR            VideoGetFallbackReason(void);
