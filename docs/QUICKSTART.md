@@ -1,98 +1,140 @@
-# Paragon OS `v0.5.3.1` — Quick Start Guide
+# Paragon OS `v0.5.4.2` — Quick Start Guide
 
-> **Current Release:** Paragon OS **v0.5.4** (M69–M73 Paragon UX Desktop Overhaul — `PARAGONSHELL.EXE`, `PARAGONSET.EXE`, `PRGNMON.EXE`, `paragon-deco`, isolated `breeze.dll`, OOBE Desktop Style Picker). See `docs/RELEASE_NOTES_v0.5.4.md`.
+This guide walks you through downloading, verifying, installing, and running **[Paragon OS `v0.5.4.2` (AMD64)](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.4.2)** in QEMU. For the full operating and developer manual (system requirements, `DISKPART.EXE`, `CMD.EXE`, diagnostics, and Windows PE64 debugging), see [`docs/PARAGON_OS_MANUAL.md`](PARAGON_OS_MANUAL.md).
 
-This guide walks through downloading, verifying, booting, and using the published **[Paragon OS `v0.5.3.1` (AMD64)](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.3.1)** VM release bundle. For the full operating manual (system requirements, `DISKPART.EXE`, `CMD.EXE`, M65–M68 diagnostics, and Windows PE64 debugging), see [`docs/PARAGON_OS_MANUAL.md`](PARAGON_OS_MANUAL.md).
+> **Scope note:** Paragon OS `v0.5.4.2` is an early R&D virtual machine preview qualified for **QEMU (`qemu-system-x86_64`)** on Legacy BIOS (`-machine pc`) and 64-bit UEFI OVMF (`-machine q35`) — **not** a bare-metal PC OS. It runs a single-user local session with 2D-only display backends (`virtio-gpu` 2D / UEFI GOP / BGA) and playback-only AC'97 audio.
 
-> **Scope note:** `v0.5.3` is a QEMU virtual machine release (`-machine pc` Legacy BIOS and `-machine q35` 64-bit UEFI OVMF) — **not** a bare-metal PC OS. It runs as a single-user local session with no persistent multi-user accounts, playback-only Intel ICH AC'97 audio, and 2D-only display backends (`virtio-gpu` 2D / UEFI GOP / BGA). Keep **ISO preview mode** (this bundle) separate from **disposable VM disk installation & ISO-detached BIOS/UEFI boot** (Section 7).
+## 1. What to Download (`v0.5.4.2`)
 
-## 1. Prerequisites
+Visit **[Release `v0.5.4.2`](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.4.2)** and choose one of two ways to run Paragon OS:
 
-- **Qualified host environment:** Linux `x86_64` with QEMU (`qemu-system-x86_64`), e.g.:
-  - Debian / Ubuntu: `sudo apt install qemu-system-x86 ovmf`
-  - Fedora: `sudo dnf install qemu-system-x86 edk2-ovmf`
-  - Arch Linux: `sudo pacman -S qemu-system-x86 edk2-ovmf`
-- **Windows hosts:** A convenience launcher (`launch-apex-os.bat`) is included in the bundle, though Linux `x86_64` (`launch-apex-os.sh`) is the CI-qualified host environment.
-- **Tested VM specification (`v0.5.3.1`):**
-  - **Legacy BIOS (`-machine pc`):** `qemu64` CPU, `512M` RAM (minimum `256M`), `-vga std` (BGA) or `-vga none -device virtio-gpu-pci` (`800x600`, `1024x768`, or `1280x720` 32-bpp), `512 MiB` writable VFAT LFN FAT32 primary disk (`C:\`), read-only ATAPI ISO9660 CD-ROM (`D:\`), optional RTL8139 SLIRP NIC (`-netdev user,id=net0 -device rtl8139,netdev=net0`), PCI `qemu-xhci` USB HID/MSC, and `AC97` audio.
-  - **64-bit UEFI OVMF (`-machine q35`):** OVMF firmware (`OVMF_CODE.fd`), SATA/AHCI (`ich9-ahci`) or NVMe (`-device nvme`), UEFI GOP linear framebuffer, and GPT/ESP installed-disk boot.
-  - *Building from source* requires **GNU Make `4.3+`** on Linux `x86_64`; see [`../README.md`](../README.md).
+- **Option A — Full Clean Install (Recommended):** Download `apex-os-v0.5.4.2-amd64.iso` (**51.0 MiB** full integrated installer ISO) and `apex-os-v0.5.4.2-SHA256SUMS.txt`.
+- **Option B — Pre-Built Live Preview Bundle:** Download `apex-os-v0.5.4.2-amd64.tar.gz` (Linux) or `apex-os-v0.5.4.2-amd64.zip` (Windows) together with `apex-os-v0.5.4.2-SHA256SUMS.txt`. Each archive includes the 51.0 MiB ISO, the pre-staged **512 MiB** integrated disk template (`apex-os-v0.5.4.2-disk-template.img`), and the `launch-apex-os.sh` / `launch-apex-os.bat` convenience launchers.
 
-## 2. Download, Verify & Extract (`v0.5.3.1`)
+*(GPL/LGPL corresponding-source tarballs for Wine 10.0 and Breeze 5.27.11 are also attached to the release for license compliance; you do not need them to run the OS.)*
 
-Download `apex-os-v0.5.3-amd64.tar.gz` or `apex-os-v0.5.3-amd64.zip` together with `apex-os-v0.5.3-SHA256SUMS.txt` from [Release `v0.5.3`](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.3).
+## 2. Install Prerequisites (Linux `x86_64` — CI-Qualified Host)
 
-1. Verify the downloaded archive:
-   ```bash
-   sha256sum -c --ignore-missing apex-os-v0.5.3-SHA256SUMS.txt
-   ```
-2. Extract the archive (directory paths containing spaces are supported):
-   ```bash
-   tar -xzf apex-os-v0.5.3-amd64.tar.gz
-   cd apex-os-v0.5.3-amd64
-   ```
-   *(Or `unzip apex-os-v0.5.3-amd64.zip && cd apex-os-v0.5.3-amd64`.)*
-3. Verify the extracted bundle contents:
-   ```bash
-   sha256sum -c SHA256SUMS
-   ```
-   Every file must report `OK`.
+Install QEMU and optional UEFI OVMF firmware:
 
-## 3. First Boot — ISO Preview Mode (Non-Destructive)
+- **Ubuntu / Debian:** `sudo apt install qemu-system-x86 ovmf`
+- **Fedora:** `sudo dnf install qemu-system-x86 edk2-ovmf`
+- **Arch Linux:** `sudo pacman -S qemu-system-x86 edk2-ovmf`
 
-Launch the VM using the bundled launcher:
+## 3. Clean Install Walkthrough (Download → Verify → Install → OOBE → Desktop)
+
+### Step 1: Verify the SHA-256 Checksum
 
 ```bash
+sha256sum -c --ignore-missing apex-os-v0.5.4.2-SHA256SUMS.txt
+```
+
+Confirm `apex-os-v0.5.4.2-amd64.iso: OK`.
+
+### Step 2: Create a Disposable 512 MiB Virtual Disk & Boot the Installer
+
+**Legacy BIOS (`-machine pc`, simplest):**
+```bash
+qemu-img create -f raw paragon-disk.img 512M
+qemu-system-x86_64 -machine pc -cpu qemu64 -m 1024 \
+  -vga std -netdev user,id=net0 -device rtl8139,netdev=net0 \
+  -drive file=paragon-disk.img,format=raw,if=ide,index=0,media=disk \
+  -drive file=apex-os-v0.5.4.2-amd64.iso,media=cdrom,if=ide,index=2,readonly=on \
+  -boot d -serial stdio
+```
+
+**64-bit UEFI OVMF (`-machine q35` + VirtIO-GPU 2D + SATA/AHCI):**
+```bash
+qemu-img create -f raw paragon-uefi.img 512M
+qemu-system-x86_64 -machine q35 -cpu qemu64 -m 1024 \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE.fd \
+  -vga none -device virtio-gpu-pci \
+  -netdev user,id=net0 -device rtl8139,netdev=net0 \
+  -drive file=paragon-uefi.img,format=raw,if=none,id=hd0 \
+  -device ide-hd,drive=hd0,bus=ide.0 \
+  -drive file=apex-os-v0.5.4.2-amd64.iso,media=cdrom,if=none,id=cd0,readonly=on \
+  -device ide-cd,drive=cd0,bus=ide.1 \
+  -boot d -serial stdio
+```
+
+### Step 3: Complete the 6-Page Graphical Installer
+
+1. At the GRUB menu, press **`i`** (**Install Paragon OS v0.5.4.2 (Graphical Installer)**).
+2. Walk through the 6 setup pages (Welcome → Target Disk → Boot Mode → Confirm Wipe → Installing → Complete). Pressing `Esc` before confirmation cancels with zero disk writes.
+3. Click **Shutdown** once installation reports verified and complete.
+
+### Step 4: Detach the ISO, Complete OOBE & Launch the Desktop
+
+Boot directly from your installed virtual disk (**without** the ISO attached):
+
+```bash
+qemu-system-x86_64 -machine pc -cpu qemu64 -m 1024 \
+  -vga std -netdev user,id=net0 -device rtl8139,netdev=net0 \
+  -drive file=paragon-disk.img,format=raw,if=ide,index=0,media=disk \
+  -boot c -serial stdio
+```
+
+1. On first boot, **`OOBE.EXE`** walks you through hostname/username, display resolution, and your **Desktop Style & Layout Preset** (`BreezeLight` / `BreezeDark` and `windows-traditional`, `top-bar-dock`, `gnome2-split`, or `unity-style`).
+2. When OOBE finishes, Paragon OS automatically launches **`PARAGONSHELL.EXE`** with Breeze styling, 10 panel widgets, and bundled SVG wallpapers.
+3. Open **`PARAGONSET.EXE`** to customize colors, style, decorations, icons, cursors, wallpapers, and panels, or **`PRGNMON.EXE`** to inspect live kernel telemetry and memory stats.
+4. On subsequent cold reboots, OOBE is skipped automatically and your settings persist in `SYSTEM.HIV`.
+
+## 4. Running on Windows 11 (Convenience Guide)
+
+Ubuntu `x86_64` is the sole CI-qualified host tier, but you can easily try Paragon OS `v0.5.4.2` on Windows 11 using native **QEMU for Windows**:
+
+1. Install QEMU for Windows from [qemu.weilnetz.de/w64](https://qemu.weilnetz.de/w64/) or run `winget install SoftwareFreedomConservancy.QEMU`, then add `C:\Program Files\qemu` to your `PATH`.
+2. Verify the ISO checksum in PowerShell:
+   ```powershell
+   Get-FileHash .\apex-os-v0.5.4.2-amd64.iso -Algorithm SHA256
+   ```
+   Compare the hash against `apex-os-v0.5.4.2-SHA256SUMS.txt`.
+3. Create a 512 MiB disk and boot the installer (hardware-accelerated via Windows Hypervisor Platform):
+   ```powershell
+   qemu-img create -f raw paragon-disk.img 512M
+   qemu-system-x86_64 -machine pc -cpu qemu64 -m 1024 -accel whpx,kernel-irqchip=off `
+     -vga std -netdev user,id=net0 -device rtl8139,netdev=net0 `
+     -drive file=paragon-disk.img,format=raw,if=ide,index=0,media=disk `
+     -drive file=apex-os-v0.5.4.2-amd64.iso,media=cdrom,if=ide,index=2,readonly=on `
+     -boot d
+   ```
+   *(If WHPX is unavailable on your PC, replace `-accel whpx,kernel-irqchip=off` with `-accel tcg`.)*
+4. After installation completes and shuts down, boot the installed disk without the ISO:
+   ```powershell
+   qemu-system-x86_64 -machine pc -cpu qemu64 -m 1024 -accel whpx,kernel-irqchip=off `
+     -vga std -netdev user,id=net0 -device rtl8139,netdev=net0 `
+     -drive file=paragon-disk.img,format=raw,if=ide,index=0,media=disk `
+     -boot c
+   ```
+
+> **Hyper-V Notice:** Running Paragon OS inside a **Microsoft Hyper-V VM** is **not yet supported** because Paragon OS does not include Hyper-V VMBus storage/network/display drivers. Use native QEMU for Windows as shown above.
+
+### Building from Source on Windows 11 via WSL2
+
+To compile Paragon OS from source on Windows 11, install **WSL2 Ubuntu 24.04** (`wsl --install -d Ubuntu-24.04`), clone the repository inside the Linux filesystem (e.g., `~/paragon-os`, not `/mnt/c/`), and follow the Ubuntu `x86_64` build instructions in [`../README.md`](../README.md). Note that Ubuntu `x86_64` remains the sole CI-qualified host tier.
+
+## 5. Alternative: Non-Destructive Live Preview Bundle (`launch-apex-os.sh`)
+
+If you downloaded `apex-os-v0.5.4.2-amd64.tar.gz` or `.zip`:
+
+```bash
+sha256sum -c --ignore-missing apex-os-v0.5.4.2-SHA256SUMS.txt
+tar -xzf apex-os-v0.5.4.2-amd64.tar.gz
+cd apex-os-v0.5.4.2-amd64
+sha256sum -c SHA256SUMS
 ./launch-apex-os.sh
 ```
 
-On first launch, `launch-apex-os.sh`:
-- Copies `apex-os-v0.5.3-disk-template.img` (`512 MiB` integrated runtime with Qt `5.15.2`, Wine `10.0`, Tier 2 DLLs, and native Ring 3 apps) to a separate writable `apex-os-work.img` (or a custom path passed via `--work-disk PATH`).
-- Leaves `apex-os-v0.5.3-disk-template.img` untouched and never silently overwrites an existing `apex-os-work.img` on later launches.
+On first launch, `launch-apex-os.sh` (default **512 MiB** RAM) copies the pristine **512 MiB** `apex-os-v0.5.4.2-disk-template.img` to a separate writable `apex-os-work.img` without modifying the template and boots directly into the frameless Breeze **`PARAGONSHELL.EXE`** live desktop (use `Alt+F4` to exit the shell cleanly; bare `Esc` is ignored). Useful options (`./launch-apex-os.sh --help`):
 
-Useful launcher options (`./launch-apex-os.sh --help`):
-- `--work-disk PATH` — Use a custom writable working disk path (default: `<bundle>/apex-os-work.img`).
-- `--memory SIZE` — Guest RAM size (recommended: `512M` or `1024M`).
-- `--display MODE` — QEMU display backend (`default`, `gtk`, `sdl`, `none`).
-- `--headless` — Boot without graphical display (`-display none -vga none`) straight to COM1 serial.
-- `--serial-log PATH` — Mirror COM1 serial output to `PATH` (otherwise `stdio`).
-- `--dry-run` — Prepare/check the working disk and print the exact QEMU command without booting.
-- `--qemu BIN`, `--iso PATH`, `--template PATH`, `--qmp-sock PATH`, `--extra-arg ARG`, `--version`.
+- `--work-disk PATH` — Custom writable working disk path.
+- `--memory SIZE` — Guest RAM (recommended: `1024M`).
+- `--headless` / `--serial-log PATH` — Serial-only boot or COM1 log mirror.
+- `--reset-disk --force` — Recreate `apex-os-work.img` cleanly from the pristine 512 MiB template (back up first with `cp -p apex-os-work.img apex-os-work.img.bak`).
 
-At the 3-second GRUB `2.14` menu, leave the default selection (`apex_mode=release`, hotkey `r`) to boot into the 32-bpp graphical desktop, or press **`d`** (`apex_mode=diag`) to enter the `apex64-krnl>` diagnostic serial shell.
+## 6. Diagnostic Shell & Display Options
 
-## 4. Exploring Bundled Applications & CLI (`v0.5.3`)
+- **GRUB 2.14 Hotkeys (5-second timeout):** Press **`r`** (Start Paragon OS Live Desktop / Installed System), **`i`** (Install Paragon OS to Disk — Graphical Installer), **`d`** (Diagnostic Serial Shell `apex64-krnl>`), or **`s`** (Verbose Boot `/SOS` with `\APEX\NTBTLOG.TXT` logging).
+- **Resolution & Video Backends:** Append `apex_res=1024x768` or `apex_res=1280x720` to the GRUB command line (or run `APEXCTL DISPLAY 1024 768` in `CMD.EXE`) on BGA (`-vga std`) or PCI VirtIO-GPU 2D (`-vga none -device virtio-gpu-pci`).
 
-- **Ring 3 Shell & Desktop (`WINLOGON.EXE` + `PRGNDESK.EXE`):** Decoupled Ring 3 session supervisor and desktop shell, plus **File Explorer** (`\APEX\APEXEXP.EXE`), **Task Manager** (`\APEX\APEXTMGR.EXE`), **HTTP/1.1 Browser** (`\APEX\APEXWEB.EXE`), **`DISKPART.EXE`**, **`CMD.EXE`**, and **APEX DOC STUDIO** (`\APEX\EXTM28.EXE`, orchestrating `MD2HTML.EXE`, `MINIGZIP.EXE`, and `XXD.EXE` over blocking pipes).
-- **Networking (QEMU SLIRP):** Pass `--extra-arg -netdev --extra-arg user,id=net0 --extra-arg -device --extra-arg rtl8139,netdev=net0`, then run `net-dhcp` in `apex64-krnl>` (or `IPCONFIG` in `CMD.EXE`) to acquire a `10.0.2.15` lease and test `APEXWEB.EXE` or WinSock2 PE64 apps.
-- **Upstream Qt `5.15.2` & Wine `10.0`:** Pre-staged in `C:\APEX\QT5\` (`WO8QT.EXE`, `Qt5Core`/`Gui`/`Widgets`, `platforms\qwindows.dll`, `SHLWAPI.DLL`, `VERSION.DLL`, and `15` MIT Tier 2 DLLs).
-
-## 5. Cold Reboot & Verify Persistence
-
-1. Exit the desktop cleanly (**APEX → Exit to Serial**, or press `Esc`), then type `shutdown` at `apex64-krnl>`.
-2. Run `./launch-apex-os.sh` again and confirm the launcher prints `Reusing existing working disk (not overwritten)`.
-3. Files saved to `C:\` (including long-filename VFAT entries and `C:\M28\` DOC STUDIO outputs) persist across reboots and verify clean under `fsck.fat -n -v`.
-
-## 6. Backing Up & Resetting Your Working Disk
-
-1. Confirm the target disk path (`./launch-apex-os.sh --dry-run`; default: `./apex-os-work.img`).
-2. Back up the working disk first if you want to keep saved files:
-   ```bash
-   cp -p apex-os-work.img apex-os-work.img.bak
-   ```
-3. To discard saved files and recreate the working disk from the pristine template, pass **both** `--reset-disk` and `--force`:
-   ```bash
-   ./launch-apex-os.sh --reset-disk --force
-   ```
-
-## 7. ISO Preview vs. Disposable VM Disk Installation (Legacy BIOS & UEFI GPT/ESP)
-
-- **ISO preview (this bundle):** Boots `apex-os-v0.5.3-amd64.iso` with the `512 MiB` writable VFAT LFN **FAT32** runtime working disk (`C:\`) and read-only ISO9660 CD-ROM (`D:\`).
-- **Disposable VM disk installation & ISO-detached boot:** Paragon OS includes the `ext2`-only installation engine (`base/setup/install_engine.c`), 6-page graphical installer (`inst-gui`), and Ring 3 **`DISKPART.EXE`** for both **Legacy BIOS MBR** (`-machine pc`) and **64-bit UEFI OVMF GPT/ESP** (`-machine q35` on SATA/AHCI or NVMe) ISO-detached cold boot via unmodified GNU GRUB `2.14`. Never point the installer or `DISKPART.EXE` at a real host disk.
-
-## 8. Diagnostic Serial Shell & Display Modes
-
-- **Diagnostic mode:** Press **`d`** at the GRUB `2.14` menu (`apex_mode=diag`) for `apex64-krnl>`. Key commands: `boot-info`, `mm-stats`, `pool-tags`, `exec-stats`, `locks`, `win32k-stats`, `winlogon-stats`, `disk-list`, `ahci-info`, `nvme-info`, `vscsi-info`, `net-dhcp`, `usb-info`, `cd-info`, `display-mode 1024 768`, `cmd`, `run-pe <path>`, `gui-release`, `shutdown`.
-- **Display backends:** Pass `-vga none -device virtio-gpu-pci` for PCI `virtio-gpu` 2D, `-vga std` for BGA, or boot under OVMF for UEFI GOP. Use `apex_res=1024x768` or `apex_res=1280x720` on the GRUB command line (or `APEXCTL DISPLAY <w> <h>` in `CMD.EXE`) to change resolution on BGA / `virtio-gpu` 2D.
-
-See [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) and [`PARAGON_OS_MANUAL.md`](PARAGON_OS_MANUAL.md) if anything behaves unexpectedly.
+See [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) and [`PARAGON_OS_MANUAL.md`](PARAGON_OS_MANUAL.md) for troubleshooting and developer commands.
