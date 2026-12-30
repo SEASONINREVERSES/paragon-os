@@ -401,10 +401,10 @@ def main() -> int:
                 [
                     ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:esc"),
                     ("[WINLOGON] SESSION_HANDOFF_OK", ""),
-                    ("apex64-krnl>", r"run-pe \APEX\PARAGONSET.EXE"),
+                    ("apex64-krnl>", r"winlogon --shell \APEX\PARAGONSET.EXE"),
                     ("[PARAGONSET] READY TABS=6", "@QMP:esc"),
-                    ("[PARAGONSET] CLEAN_EXIT=0", ""),
-                    ("apex64-krnl>", r"run-pe \APEX\PRGNMON.EXE"),
+                    ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                    ("apex64-krnl>", r"winlogon --shell \APEX\PRGNMON.EXE"),
                     ("[PRGNMON] READY RECORDS=", "@QMP:esc"),
                     ("[PRGNMON] CLEAN_EXIT=0", ""),
                     ("apex64-krnl>", "shutdown"),
