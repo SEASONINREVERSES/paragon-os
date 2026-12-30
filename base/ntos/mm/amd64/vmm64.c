@@ -905,8 +905,6 @@ static void pe64_resolve_dll_disk_path(PCSTR resolved, char out_path[320]) {
                 return;
             }
         } else {
-            BOOLEAN search_is_apex = (g_Pe64SearchDir[0] != '\0' &&
-                                      pe64_ieq_ascii(g_Pe64SearchDir, "\\APEX")) ? TRUE : FALSE;
             BOOLEAN qt5_active = (LdrFindModuleByName("Qt5Core.dll") != NULL ||
                                   LdrIsModuleLoading("Qt5Core.dll") ||
                                   LdrFindModuleByName("Qt5Widgets.dll") != NULL ||
@@ -914,8 +912,8 @@ static void pe64_resolve_dll_disk_path(PCSTR resolved, char out_path[320]) {
                                   LdrFindModuleByName("Qt5Gui.dll") != NULL ||
                                   LdrIsModuleLoading("Qt5Gui.dll")) ? TRUE : FALSE;
 
-            /* 1b. Non-\APEX private executable search dir (e.g. \QUAL) */
-            if (g_Pe64SearchDir[0] != '\0' && !search_is_apex) {
+            /* 1b. Non-\APEX private executable search dir (e.g. \QUAL, \M72) */
+            if (g_Pe64SearchDir[0] != '\0') {
                 SIZE_T idx = 0U;
                 for (SIZE_T i = 0U; g_Pe64SearchDir[i] && idx + 2U < 320U; ++i) {
                     out_path[idx++] = g_Pe64SearchDir[i];
@@ -948,8 +946,8 @@ static void pe64_resolve_dll_disk_path(PCSTR resolved, char out_path[320]) {
                 }
             }
 
-            /* 1d. Search \APEX\<resolved> then fallback \APEX\QT5\<resolved> */
-            if (search_is_apex) {
+            /* 1d. Always check system \APEX\<resolved> before falling back to \APEX\QT5\<resolved> */
+            {
                 const char *ap_pfx = "\\APEX\\";
                 SIZE_T idx = 0U;
                 while (ap_pfx[idx]) { out_path[idx] = ap_pfx[idx]; idx++; }
