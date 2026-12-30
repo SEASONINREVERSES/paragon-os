@@ -86,7 +86,7 @@ def _read_version(repo_root: Path) -> str:
         v = vp.read_text(encoding="utf-8").strip()
         if v:
             return v
-    return "0.5.4"
+    return "0.5.4.1"
 
 
 def build_package_from_items(
