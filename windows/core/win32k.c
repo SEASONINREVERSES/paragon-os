@@ -301,11 +301,27 @@ void Win32kSetWindowStyles(HWND hwnd, ULONG style, ULONG ex_style) {
 }
 
 void Win32kBringToFront(HWND hwnd) {
+    ULONG target_idx = MAX_WINDOWS;
     for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
         if (g_Windows[i].InUse && g_Windows[i].Handle == hwnd) {
-            g_Windows[i].ZOrder = g_NextZOrder++;
-            g_ActiveHwnd        = hwnd;
-            return;
+            target_idx = i;
+            break;
+        }
+    }
+    if (target_idx == MAX_WINDOWS) return;
+    g_ActiveHwnd = hwnd;
+    BOOLEAN target_topmost = ((g_Windows[target_idx].ExStyle & 0x00000008U) != 0U);
+    if (!target_topmost && ((g_Windows[target_idx].ExStyle & 0x08000000U) != 0U)) {
+        return; /* WS_EX_NOACTIVATE non-topmost window keeps its ZOrder */
+    }
+    g_Windows[target_idx].ZOrder = g_NextZOrder++;
+    if (!target_topmost) {
+        /* Preserve WS_EX_TOPMOST invariant: topmost panels stay above normal/wallpaper windows */
+        for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
+            if (g_Windows[i].InUse && i != target_idx &&
+                ((g_Windows[i].ExStyle & 0x00000008U) != 0U)) {
+                g_Windows[i].ZOrder = g_NextZOrder++;
+            }
         }
     }
 }

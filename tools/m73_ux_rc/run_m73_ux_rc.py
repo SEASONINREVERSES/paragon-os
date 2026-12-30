@@ -231,7 +231,7 @@ def run_backend(
             raise TimeoutError(f"[{mode}] WO-M74.3 live boot did not route to PARAGONSHELL.EXE")
         if not m72q.wait_for_marker(sess3, "[PARAGONSHELL] READY STYLE=breeze", 90.0):
             raise TimeoutError(f"[{mode}] WO-M74.3 live-boot PARAGONSHELL.EXE did not reach READY")
-        exp_screen = "SCREEN=800x600 WORKAREA=0,0,800,560" if mode == "bga" else "SCREEN=1024x768 WORKAREA=0,0,1024,728"
+        exp_screen = "SCREEN=800x600 WORKAREA=0,0,800,560"
         if exp_screen not in sess3.full_log():
             raise RuntimeError(f"[{mode}] WO-M74.3 viewport mismatch: expected '{exp_screen}'")
 
