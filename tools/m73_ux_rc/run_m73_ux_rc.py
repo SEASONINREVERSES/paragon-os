@@ -60,6 +60,8 @@ def run_backend(
     disk_bytes = disk_path.stat().st_size
     disk_mib = round(disk_bytes / (1024.0 * 1024.0), 2)
     cmd_extra = list(vga_args) + ["-cdrom", str(iso_path), "-boot", "d"]
+    live_disk = out_dir / f"m74_3_live_{mode}.img"
+    shutil.copy2(disk_path, live_disk)
 
     # ---- Boot 1: OOBE Desktop Style + PARAGONSHELL (4 presets + hotkeys) + PARAGONSET + PRGNMON ----
     boot1_log_path = out_dir / f"m73_{mode}_boot1_serial.log"
@@ -201,15 +203,24 @@ def run_backend(
         sess2.close()
 
     # ---- Boot 3 (WO-M74.3): Live-Boot PARAGONSHELL.EXE Routing, Frameless Viewport & PS/2 Mouse Gate ----
-    live_disk = out_dir / f"m74_3_live_{mode}.img"
-    shutil.copy2(disk_path, live_disk)
-    # Populate \APEX\ from staged \QUAL\ so live-boot (no OobeComplete, no --shell) launches PARAGONSHELL.EXE
+    # Populate \APEX\ from staged \QUAL\ on the pre-OOBE live_disk snapshot so live-boot launches PARAGONSHELL.EXE
     m_env = os.environ.copy()
     m_env["MTOOLS_SKIP_CHECK"] = "1"
-    for sub in ["QT5", "PLUGINS", "CONFIG"]:
-        subprocess.run(["mmd", "-D", "s", "-i", str(live_disk), f"::/APEX/{sub}"], env=m_env, capture_output=True)
-    subprocess.run(["mcopy", "-o", "-s", "-i", str(live_disk), "::/QUAL/*", "::/APEX/"], env=m_env, check=True)
-    subprocess.run(["mcopy", "-o", "-i", str(live_disk), "::/QUAL/PRGNSHL.EXE", "::/APEX/PARAGONSHELL.EXE"], env=m_env, check=True)
+    live_img_spec = f"{live_disk}@@{m72q.PART_OFFSET}"
+    tmp_qual = out_dir / f"_tmp_m74_3_qual_{mode}"
+    shutil.rmtree(tmp_qual, ignore_errors=True)
+    tmp_qual.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["mcopy", "-s", "-i", live_img_spec, "::/QUAL", str(tmp_qual)], env=m_env, check=True)
+    qual_root = tmp_qual / "QUAL"
+    for item in sorted(qual_root.iterdir()):
+        if item.is_dir():
+            subprocess.run(["mmd", "-D", "s", "-i", live_img_spec, f"::/APEX/{item.name}"], env=m_env, capture_output=True)
+            for sub_item in sorted(item.iterdir()):
+                subprocess.run(["mcopy", "-o", "-s", "-i", live_img_spec, str(sub_item), f"::/APEX/{item.name}/"], env=m_env, check=True)
+        else:
+            subprocess.run(["mcopy", "-o", "-i", live_img_spec, str(item), "::/APEX/"], env=m_env, check=True)
+    subprocess.run(["mcopy", "-o", "-i", live_img_spec, str(qual_root / "PRGNSHL.EXE"), "::/APEX/PARAGONSHELL.EXE"], env=m_env, check=True)
+    shutil.rmtree(tmp_qual, ignore_errors=True)
 
     boot3_log_path = out_dir / f"m74_3_{mode}_live_boot_serial.log"
     sess3 = m46.CustomQemuSession(qemu_bin, cmd_extra, str(live_disk), str(boot3_log_path), timeout, f"m74_3_{mode}_live")
