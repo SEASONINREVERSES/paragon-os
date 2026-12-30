@@ -1583,7 +1583,13 @@ BOOLEAN M68GuiInstallerRun(BOOLEAN is_uefi) {
             if (st.Result.Outcome == M68_INSTALL_SUCCESS) {
                 HalDisplayString("[M68_GUI_INST] INSTALL_COMPLETE outcome=SUCCESS\n");
             } else {
-                HalDisplayString("[M68_GUI_INST] INSTALL_FAILED\n");
+                HalDisplayString("[M68_GUI_INST] INSTALL_FAILED outcome=");
+                HalPrintDec((ULONG)st.Result.Outcome);
+                HalDisplayString(" stage=");
+                HalPrintDec((ULONG)st.Result.FailedStage);
+                HalDisplayString(" status=");
+                HalPrintHex((ULONG)st.Result.Status);
+                HalDisplayString("\n");
             }
             m68_wiz_emit_page(st.Page);
             dirty = TRUE;

@@ -170,7 +170,7 @@ static NTSTATUS nvme_submit_and_poll(NVME_CTRL_STATE *c, NVME_QUEUE *q, const NV
     __asm__ __volatile__("mfence" ::: "memory");
     nvme_ring_sq(c, q);
 
-    for (uint32_t spin = 0U; spin < 2000000U; ++spin) {
+    for (uint32_t spin = 0U; spin < 50000000U; ++spin) {
         volatile NVME_CQE *cqe = &q->CqVa[q->CqHead];
         uint16_t status = cqe->Status;
         uint8_t phase = (uint8_t)(status & 1U);
@@ -184,6 +184,9 @@ static NTSTATUS nvme_submit_and_poll(NVME_CTRL_STATE *c, NVME_QUEUE *q, const NV
                 return STATUS_UNSUCCESSFUL;
             }
             return STATUS_SUCCESS;
+        }
+        if ((spin & 0xFFU) == 0xFFU) {
+            (void)nvme_rd32(c->Regs, NVME_REG_CSTS);
         }
         __asm__ __volatile__("pause");
     }
