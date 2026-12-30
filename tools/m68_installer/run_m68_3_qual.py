@@ -103,7 +103,7 @@ insmod all_video
 set timeout=1
 set default=0
 
-menuentry "Install Paragon OS v0.5.4.1 (Graphical Setup)" {
+menuentry "Install Paragon OS v0.5.4.2 (Graphical Setup)" {
     if [ "$grub_platform" = "efi" ]; then
         set gfxpayload=800x600x32
         multiboot2 /boot/apex_krnl64.elf apex_mode=install apex_gui=1
@@ -266,7 +266,7 @@ def main() -> int:
                 str(REPO_ROOT / "tools" / "mkinstallpkg.py"),
                 "--build-dir", str(REPO_ROOT / "build" / "amd64"),
                 "--out-dir", str(pkg_dir),
-                "--version", "0.5.4.1",
+                "--version", "0.5.4.2",
                 "--grub-prefix", str(grub_prefix),
                 "--grub-core-img", str(core_img),
                 "--efi-bootx64", str(efi_img),
@@ -350,7 +350,7 @@ def main() -> int:
         for req in [
             "[CM64] Setup OobeComplete=0",
             "[WINLOGON] OobeComplete=0 -> launching \\APEX\\OOBE.EXE",
-            "[OOBE] STEP=1_WELCOME version=0.5.4.1",
+            "[OOBE] STEP=1_WELCOME version=0.5.4.2",
             "[OOBE] STEP=2_IDENTITY host=PARAGON-BIOS user=TESTUSER",
             "[OOBE] STEP=3_DISPLAY_REGION res=1024x768 tz=UTC-8",
             "[OOBE] STEP=4_NETWORK_FINISH net=online",

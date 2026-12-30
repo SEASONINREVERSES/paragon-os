@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.4.2] - 2026-12-30
+
+### Fixed
+- **WO-M74.3 (`9296abc`, PR #49) — Live-Boot `PARAGONSHELL.EXE` Routing, Frameless Shell & Interactive PS/2 Mouse Pipeline:**
+  - Switched live-boot ISO / default GRUB Entry 1 (`apex_mode=live`) to launch `\APEX\PARAGONSHELL.EXE` directly with a 5-second GRUB boot timeout, keeping `apex_mode=install` as the interactive 6-page graphical installer.
+  - Made the desktop shell viewport frameless (`WS_POPUP | WS_CLIPCHILDREN`) and preserved `WS_EX_TOPMOST` Z-order in `Win32kBringToFront()` (`windows/core/win32k.c`) so clicking the desktop wallpaper never covers the Breeze bottom panel.
+  - Wired full interactive PS/2 mouse motion and button events (`WM_MOUSEMOVE`, `WM_LBUTTONDOWN`, `WM_LBUTTONUP`, `CURSOR=x,y` telemetry), ignored bare `Esc` in normal interactive shell sessions (requiring `Alt+F4` for clean exit, with `--ci-esc-exit` retained strictly for automated CI), and fixed `run-pe` CLI argument splitting in `launch_disk_pe64_cmdline` (`base/ntos/init/main64.c`).
+  - Raised QEMU launcher default memory to `512M` across `run-qemu.sh`, `run-qemu.bat`, and `run-qemu.ps1`, and aligned BGA / Virtio-GPU 2D live-boot qualification to `800x600` (`WORKAREA=0,0,800,560`).
+
+### Changed
+- **WO-M74.2 (`d950212`, PR #48) — Repository Front-Door & Documentation Overhaul:**
+  - Rewrote `README.md`, `docs/QUICKSTART.md`, `docs/STATUS.md`, `docs/PARAGON_OS_MANUAL.md`, `docs/ROADMAP.md`, and `docs/ARCHITECTURE.md` for the `v0.5.4.2` integrated UX release, and refreshed `docs/assets/paragon-v054-{desktop,settings,telemetry}.png` directly from verified M73 CI runs.
+
 ## [0.5.4.1] - 2026-12-29
 
 ### Fixed

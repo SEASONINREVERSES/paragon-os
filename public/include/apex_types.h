@@ -8,8 +8,8 @@
 #define APEX_VERSION_MAJOR  0U
 #define APEX_VERSION_MINOR  5U
 #define APEX_VERSION_PATCH  4U
-#define APEX_VERSION_STRING "0.5.4.1"
-#define APEX_RELEASE_NAME   "Paragon OS v0.5.4.1"
+#define APEX_VERSION_STRING "0.5.4.2"
+#define APEX_RELEASE_NAME   "Paragon OS v0.5.4.2"
 #define APEX_PREVIEW_LABEL  "AMD64 Developer Preview"
 
 typedef int32_t   NTSTATUS;

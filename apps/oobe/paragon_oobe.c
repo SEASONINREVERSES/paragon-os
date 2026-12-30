@@ -5,7 +5,7 @@
  * KERNEL32.DLL, USER32.DLL, GDI32.DLL, ADVAPI32.DLL, SHELL32.DLL, IPHLPAPI.DLL.
  *
  * Four real persisted steps:
- *   1. Welcome to Paragon OS v0.5.4.1
+ *   1. Welcome to Paragon OS v0.5.4.2
  *   2. System & User Identity (ComputerName + UserName + \APEX\USERS\<User>\DOCS)
  *   3. Display (800x600/1024x768/1280x720) & Regional Timezone (UTC-8..UTC+12)
  *   4. Network Status (non-blocking IPHLPAPI.DLL) & Atomic Finish (RegFlushKey +
@@ -271,14 +271,14 @@ void mainCRTStartup(void) {
         ExitProcess(2);
     }
 
-    /* Step 1: Welcome to Paragon OS v0.5.4.1 */
+    /* Step 1: Welcome to Paragon OS v0.5.4.2 */
     M67_WND_CREATE_REQ wreq;
     oobe_zero(&wreq, sizeof(wreq));
     wreq.Style = M67_WS_VISIBLE;
     wreq.X = 80; wreq.Y = 60; wreq.Width = 640; wreq.Height = 460;
-    oobe_strcpy(wreq.Title, sizeof(wreq.Title), "Paragon OS v0.5.4.1 — First-Boot Setup");
+    oobe_strcpy(wreq.Title, sizeof(wreq.Title), "Paragon OS v0.5.4.2 — First-Boot Setup");
     (void)sys64_call(SYSCALL64_M67_USER_CREATE_WND, (uint64_t)(uintptr_t)&wreq, 0, 0, 0);
-    oobe_puts(hOut, "[OOBE] STEP=1_WELCOME version=0.5.4.1\r\n");
+    oobe_puts(hOut, "[OOBE] STEP=1_WELCOME version=0.5.4.2\r\n");
 
     /* Step 2: System & User Identity */
     char host[32];

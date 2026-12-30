@@ -53,7 +53,7 @@ import run_m68_3_qual as m68_3  # noqa: E402
 
 def read_repo_version() -> str:
     vp = REPO_ROOT / "VERSION"
-    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "0.5.4.1"
+    return vp.read_text(encoding="utf-8").strip() if vp.is_file() else "0.5.4.2"
 
 
 def wait_for_any_token(
