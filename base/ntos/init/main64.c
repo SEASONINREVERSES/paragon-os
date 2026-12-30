@@ -3112,7 +3112,7 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
             }
         } else {
             BOOLEAN launched_live_shell = FALSE;
-            if (!legacy_shell) {
+            if (!legacy_shell && VideoGetModeInfo()->HardwareBacked) {
                 ULONG ps_attr = 0U, ps_sz = 0U;
                 BOOLEAN has_paragonshell = NT_SUCCESS(Fat32GetAttributes("\\APEX\\PARAGONSHELL.EXE", &ps_attr, &ps_sz)) && ps_sz > 0U;
                 if (has_paragonshell) {
