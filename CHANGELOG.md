@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.4.1] - 2026-12-29
+
+### Fixed
+- **WO-M74.1 (`4527f90`, PR #46) — Full Integrated Release ISO & Fail-Closed Packaging:**
+  - Wired `release-candidate.yml` to pass `--wine-dlls-dir`, `--tier2-dlls-dir`, `--qt-bundle-dir`, `--ux-bundle-dir`, and `--breeze-icons-dir` into `build_release_bundle.py`, expanding the shipped release media from a 16.86 MiB core-only ISO / 16 MiB disk template to the full ~51.0 MiB integrated ISO and 512 MiB disk template (384 `INSTALL.MAN`/`PARAGON.PKG` entries, 41.8 MiB).
+  - Enforced fail-closed `m74-1-v054-1-v1` manifest validation (`--require-integrated`) across Qt 5.15.2, Wine 10.0 (`SHLWAPI.DLL`, `VERSION.DLL`), 15 Tier-2 DLLs, `breeze.dll`, `breeze-icons`, `PARAGONSHELL.EXE`, 10 widgets, `PARAGONSET.EXE`, and `PRGNMON.EXE`.
+  - Bundled and checksummed GPL/LGPL corresponding-source tarballs (`m48-wine-10.0-corresponding-source.tar.gz`, `m70-breeze-5.27.11-corresponding-source.tar.gz`, `CORRESPONDING-SOURCE-SHA256SUMS.txt`).
+  - Fixed non-Qt `\APEX\<dll>` resolution order in `base/ntos/mm/amd64/vmm64.c`, expanded worker TEB mapping to 8 KiB (`base/ntos/ke/amd64/arch64.c`), prevented duplicate widget directory scans from unloading active plugins (`apps/paragonshell/paragonshell_main.cpp`), and raised NVMe CQ polling ceiling in `drivers/storage/nvme.c` for full 41.8 MiB installs.
+
+### Added
+- **M74 (`d1c8bc0`, PR #45) — 2D Compositing Performance:** Ring 0 64-bit integer SWAR compositor + `'Sw74'` dirty-rect coalescer (1.96x BGA / 3.19x virtio-gpu 2D speedup) and Ring 3 SSE2 + DPI-tiered atlas cache.
+
 ## [0.5.4] - 2026-12-29
 
 ### Added

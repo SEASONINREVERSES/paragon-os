@@ -259,7 +259,7 @@ protected:
         f.setBold(true);
         p.setFont(f);
         p.setPen(QColor(255, 255, 255, 210));
-        QString banner = QStringLiteral("Paragon OS v0.5.4  |  %1  |  Preset: %2  |  WorkArea: %3,%4-%5,%6")
+        QString banner = QStringLiteral("Paragon OS v0.5.4.1  |  %1  |  Preset: %2  |  WorkArea: %3,%4-%5,%6")
                              .arg(m_userHost, m_preset)
                              .arg(m_workArea.left)
                              .arg(m_workArea.top)

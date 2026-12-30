@@ -39,7 +39,7 @@ jobs:
           ]
           out = Path("/tmp/m68_2_host_pkg")
           out.mkdir(parents=True, exist_ok=True)
-          mkinstallpkg.build_package_from_items(items, out, "0.5.4")
+          mkinstallpkg.build_package_from_items(items, out, "0.5.4.1")
           EOF
           gcc -DAPEX_HOST_BUILD -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Ipublic/include \
             tools/m68_installer/host_m68_2_engine_test.c \

@@ -44,15 +44,15 @@ static const char k_M68UefiGrubCfg[] =
     "set default=0\n"
     "set gfxpayload=800x600x32\n"
     "search --no-floppy --file --set=root /boot/apex_krnl64.elf\n"
-    "menuentry \"Paragon OS v0.5.4\" --hotkey=r {\n"
+    "menuentry \"Paragon OS v0.5.4.1\" --hotkey=r {\n"
     "    multiboot2 /boot/apex_krnl64.elf apex_mode=release\n"
     "    boot\n"
     "}\n"
-    "menuentry \"Paragon OS v0.5.4 (Diagnostic Shell)\" --hotkey=d {\n"
+    "menuentry \"Paragon OS v0.5.4.1 (Diagnostic Shell)\" --hotkey=d {\n"
     "    multiboot2 /boot/apex_krnl64.elf apex_mode=diag\n"
     "    boot\n"
     "}\n"
-    "menuentry \"Paragon OS v0.5.4 (Verbose Boot / SOS)\" --hotkey=s {\n"
+    "menuentry \"Paragon OS v0.5.4.1 (Verbose Boot / SOS)\" --hotkey=s {\n"
     "    multiboot2 /boot/apex_krnl64.elf apex_mode=release apex_verbose=1\n"
     "    boot\n"
     "}\n";
@@ -63,15 +63,15 @@ static const char k_M68BiosGrubCfg[] =
     "terminal_output serial console\n"
     "set timeout=2\n"
     "set default=0\n"
-    "menuentry \"Paragon OS v0.5.4\" --hotkey=r {\n"
+    "menuentry \"Paragon OS v0.5.4.1\" --hotkey=r {\n"
     "    multiboot /boot/apex_krnl64.elf apex_mode=release\n"
     "    boot\n"
     "}\n"
-    "menuentry \"Paragon OS v0.5.4 (Diagnostic Shell)\" --hotkey=d {\n"
+    "menuentry \"Paragon OS v0.5.4.1 (Diagnostic Shell)\" --hotkey=d {\n"
     "    multiboot /boot/apex_krnl64.elf apex_mode=diag\n"
     "    boot\n"
     "}\n"
-    "menuentry \"Paragon OS v0.5.4 (Verbose Boot / SOS)\" --hotkey=s {\n"
+    "menuentry \"Paragon OS v0.5.4.1 (Verbose Boot / SOS)\" --hotkey=s {\n"
     "    multiboot /boot/apex_krnl64.elf apex_mode=release apex_verbose=1\n"
     "    boot\n"
     "}\n";
@@ -498,7 +498,7 @@ static NTSTATUS m68_install_bios_grub_raw(uint32_t disk_id,
 NTSTATUS M68InstallSeedRegistryOnMountedVol(const char *install_version,
                                             BOOLEAN unattended_oobe,
                                             const char *hostname) {
-    const char *ver = (install_version && install_version[0] != '\0') ? install_version : "0.5.4";
+    const char *ver = (install_version && install_version[0] != '\0') ? install_version : "0.5.4.1";
     const char *host = (hostname && hostname[0] != '\0') ? hostname : "PARAGON-PC";
 
     CMLIB_BUILDER *builder = (CMLIB_BUILDER *)ExAllocatePoolWithTag(sizeof(CMLIB_BUILDER), M68_INST_POOL_TAG);

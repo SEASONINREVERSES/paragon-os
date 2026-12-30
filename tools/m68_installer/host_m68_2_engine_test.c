@@ -4,7 +4,7 @@
  *   1. UEFI GPT + 64 MiB ESP + System FAT32 LFN full install & SHA-256 verify
  *   2. Legacy BIOS MBR + GRUB boot.img (preserving 0x1BE..0x1FD & 0x55AA) +
  *      core.img in LBA 1..2047 + zeroed gap tail + active Partition 1
- *   3. First-boot SYSTEM.HIV seeding (OobeComplete=0, InstallVersion="0.5.4",
+ *   3. First-boot SYSTEM.HIV seeding (OobeComplete=0, InstallVersion="0.5.4.1",
  *      Winlogon\Shell="\APEX\PRGNDESK.EXE", Select\Current/Default/LastKnownGood=1)
  *   4. Disk enumeration safety: INSTALL_MEDIA, ReadOnly, under-sized, LBA overflow
  *   5. Zero-write cancel (ConfirmWipe=FALSE) -> blank disk SHA-256 unchanged
@@ -301,7 +301,7 @@ int main(int argc, char **argv) {
     opts.TargetDiskId   = id_uefi;
     opts.Mode           = M68_INSTALL_MODE_UEFI_GPT;
     opts.ConfirmWipe    = TRUE;
-    opts.InstallVersion = "0.5.4";
+    opts.InstallVersion = "0.5.4.1";
     opts.Hostname       = "PARAGON-UEFI";
     st = M68InstallRun(&opts, &res);
     if (!NT_SUCCESS(st) || res.Outcome != M68_INSTALL_SUCCESS || !res.UsedUefiGpt ||
@@ -334,7 +334,7 @@ int main(int argc, char **argv) {
             rlen = 4; NTSTATUS q5 = CmlibQueryValue(hiv, hiv_sz, "SYSTEM\\Select", "Default", &rtype, &def, &rlen);
             rlen = 4; NTSTATUS q6 = CmlibQueryValue(hiv, hiv_sz, "SYSTEM\\Select", "LastKnownGood", &rtype, &lkg, &rlen);
             if (NT_SUCCESS(q1) && oobe == 0U &&
-                NT_SUCCESS(q2) && strcmp(ver, "0.5.4") == 0 &&
+                NT_SUCCESS(q2) && strcmp(ver, "0.5.4.1") == 0 &&
                 NT_SUCCESS(q3) && strcmp(shell, "\\APEX\\PARAGONSHELL.EXE") == 0 &&
                 NT_SUCCESS(q4) && cur == 1U && NT_SUCCESS(q5) && def == 1U && NT_SUCCESS(q6) && lkg == 1U) {
                 reg_ok = TRUE;
