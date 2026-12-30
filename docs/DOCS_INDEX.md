@@ -12,6 +12,10 @@ Navigation guide for repository documentation in `docs/`, `third_party/`, and th
 - [`ROADMAP.md`](ROADMAP.md) — Completed `v0.5.1`–`v0.5.3` (`M51`–`M68`) and post-`v0.5.3` roadmap (`PARAGONSHELL.EXE`, Paragon Browser, software OpenGL, x86_64-only `virtio-gpu-gl` 3D).
 
 ## 2. Publication Records & Release Management
+- **[`RELEASE_NOTES_v0.5.4.2.md`](RELEASE_NOTES_v0.5.4.2.md)** — `v0.5.4.2` Live-Boot `PARAGONSHELL.EXE`, Frameless Shell, Interactive PS/2 Mouse & Docs Overhaul (`WO-M74.3` + `WO-M74.2`).
+- **[Published `v0.5.4.1` GitHub Release](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.4.1)** & [`RELEASE_NOTES_v0.5.4.1.md`](RELEASE_NOTES_v0.5.4.1.md) — `v0.5.4.1` Full Integrated Release ISO & 2D Compositing Performance (`M74` + `WO-M74.1`).
+- **[Published `v0.5.4` GitHub Release](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.4)** — `v0.5.4` Paragon UX Desktop Shell (`M69`–`M73`).
+- **[Published `v0.5.3.1` GitHub Release](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.3.1)** — `v0.5.3.1` Bootable Installer, Ring 3 OOBE & Verbose Boot Telemetry (`M68.1`–`M68.4`).
 - **[Published `v0.5.3` GitHub Release](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.3)** & **[`RELEASE_NOTES_v0.5.3.md`](RELEASE_NOTES_v0.5.3.md)** — `v0.5.3` NT Fundamentals Overhaul (`M65`–`M68`, `28/28` CI gates green).
 - **[Published `v0.5.2` GitHub Release](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.2)** & [`RELEASE_NOTES_v0.5.2.md`](RELEASE_NOTES_v0.5.2.md) — `v0.5.2` Storage, Volume Management & UEFI GPT Overhaul (`M61`–`M64`).
 - [`RELEASE_NOTES_v0.5.1.1.md`](RELEASE_NOTES_v0.5.1.1.md) — `v0.5.1.1` Unified `512 MiB` Bundle, 11-DLL WO 5 ABI & Dual BIOS/UEFI Boot (`M60`–`M60.5`).

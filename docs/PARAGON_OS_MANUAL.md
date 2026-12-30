@@ -2,7 +2,7 @@
 
 **Applies to:** Paragon OS **`v0.5.4.2`** (`AMD64` / `x86_64`)  
 **Repository:** [`SEASONINREVERSES/paragon-os`](https://github.com/SEASONINREVERSES/paragon-os)  
-**Release Notes:** [`docs/RELEASE_NOTES_v0.5.4.1.md`](RELEASE_NOTES_v0.5.4.1.md)  
+**Release Notes:** [`docs/RELEASE_NOTES_v0.5.4.2.md`](RELEASE_NOTES_v0.5.4.2.md)  
 **Maintenance Policy:** Living document — updated alongside every milestone and release.
 
 ---
