@@ -873,10 +873,10 @@ private:
                     shellLog(QStringLiteral("[PARAGONSHELL] PLUGIN_OK=%1 FILE=%2")
                                  .arg(wid, fi.fileName()));
                 } else {
-                    loader->unload();
                     delete loader;
                 }
             }
+            if (!m_plugins.isEmpty()) break;
         }
     }
 
