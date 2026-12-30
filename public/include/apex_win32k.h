@@ -32,9 +32,13 @@
 #define MK_MBUTTON                   0x0010U
 
 /* Window Style Flags */
+#define WS_POPUP                     0x80000000U
 #define WS_VISIBLE                   0x10000000U
 #define WS_CAPTION                   0x00C00000U
 #define WS_BORDER                    0x00800000U
+#define WS_EX_TOPMOST                0x00000008U
+#define WS_EX_TOOLWINDOW             0x00000080U
+#define WS_EX_NOACTIVATE             0x08000000U
 
 typedef ULONG HWND;
 typedef ULONG HWINSTA;
@@ -136,7 +140,12 @@ HWND     Win32kCreateWindow(PCSTR title, LONG x, LONG y, LONG w, LONG h, ULONG s
 void     Win32kDestroyWindow(HWND hwnd);
 void     Win32kSetWindowTextLines(HWND hwnd, PCSTR l1, PCSTR l2, PCSTR l3);
 void     Win32kMoveWindow(HWND hwnd, LONG new_x, LONG new_y);
+void     Win32kSetWindowBounds(HWND hwnd, LONG x, LONG y, LONG w, LONG h);
+void     Win32kSetWindowVisible(HWND hwnd, BOOLEAN visible);
+void     Win32kSetWindowStyles(HWND hwnd, ULONG style, ULONG ex_style);
 void     Win32kBringToFront(HWND hwnd);
+void     Win32kSendToBottom(HWND hwnd);
+void     Win32kSetRing3ShellActive(BOOLEAN active);
 HWND     Win32kHitTest(LONG mx, LONG my, int *out_region, LONG *out_rel_x, LONG *out_rel_y);
 HWND     Win32kCycleActiveWindow(void);
 void     Win32kSetStartMenuOpen(BOOLEAN open);

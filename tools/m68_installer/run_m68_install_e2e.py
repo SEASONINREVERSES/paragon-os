@@ -211,7 +211,13 @@ def run_installed_boot(
             if send_line:
                 if send_line.startswith("@QMP:"):
                     time.sleep(0.35)
-                    m68_3.qmp_send_key(sock, send_line[5:])
+                    qspec = send_line[5:]
+                    if "+" in qspec:
+                        keys = [{"type": "qcode", "data": k} for k in qspec.split("+")]
+                        m68_3.qmp_cmd(sock, "send-key", {"keys": keys})
+                        time.sleep(0.25)
+                    else:
+                        m68_3.qmp_send_key(sock, qspec)
                 else:
                     assert proc.stdin is not None
                     proc.stdin.write((send_line + "\n").encode("utf-8"))
@@ -399,7 +405,7 @@ def main() -> int:
             log_a2 = run_installed_boot(
                 bios_boot_args,
                 [
-                    ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:esc"),
+                    ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:alt+f4"),
                     ("[WINLOGON] SESSION_HANDOFF_OK", ""),
                     ("apex64-krnl>", r"winlogon --shell \APEX\PARAGONSET.EXE"),
                     ("[PARAGONSET] READY TABS=6", "@QMP:esc"),
@@ -440,7 +446,7 @@ def main() -> int:
             log_a3 = run_installed_boot(
                 bios_boot_args,
                 [
-                    ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:esc"),
+                    ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:alt+f4"),
                     ("[WINLOGON] SESSION_HANDOFF_OK", ""),
                     ("apex64-krnl>", "klog"),
                     ("[INFO][BOOT64]", ""),
@@ -571,7 +577,7 @@ def main() -> int:
             log_b2 = run_installed_boot(
                 uefi_boot_args,
                 [
-                    ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:esc"),
+                    ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:alt+f4"),
                     ("[WINLOGON] SESSION_HANDOFF_OK", ""),
                     ("apex64-krnl>", "shutdown"),
                 ],
@@ -599,7 +605,7 @@ def main() -> int:
                 uefi_boot_args,
                 [
                     ("[FBCON] VERBOSE_BOOT_ACTIVE", ""),
-                    ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:esc"),
+                    ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:alt+f4"),
                     ("[WINLOGON] SESSION_HANDOFF_OK", ""),
                     ("apex64-krnl>", "shutdown"),
                 ],
@@ -718,7 +724,7 @@ def main() -> int:
         ]
         n2_cmds = (
             [
-                ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:esc"),
+                ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:alt+f4"),
                 ("[WINLOGON] SESSION_HANDOFF_OK", ""),
                 ("apex64-krnl>", "shutdown"),
             ]

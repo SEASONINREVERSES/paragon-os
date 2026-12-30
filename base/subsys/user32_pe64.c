@@ -41,6 +41,7 @@
 #define U32_SYSCALL_FOCUS_OP           0x1016ULL
 #define U32_SYSCALL_GDI_CLIP_OP        0x101AULL
 #define U32_SYSCALL_GDI_TEXT_EXTENT    0x101BULL
+#define U32_SYSCALL_SET_WND_POS        0x101CULL
 
 #define U32_FOCUS_OP_GET_FOCUS         0ULL
 #define U32_FOCUS_OP_SET_FOCUS         1ULL
@@ -1719,6 +1720,9 @@ static void u32_update_key_state(uint32_t msg, uint64_t wParam, uint64_t rawLPar
     }
 }
 
+static int32_t  g_CursorX = 400;
+static int32_t  g_CursorY = 300;
+
 __attribute__((ms_abi))
 int32_t PeekMessageW(MSG64 *lpMsg, void *hWnd, uint32_t wMsgFilterMin, uint32_t wMsgFilterMax, uint32_t wRemoveMsg) {
     if (!lpMsg) { u32_set_last_error(U32_ERR_INVALID_PARAMETER); return 0; }
@@ -1785,6 +1789,10 @@ int32_t PeekMessageW(MSG64 *lpMsg, void *hWnd, uint32_t wMsgFilterMin, uint32_t 
     lpMsg->pt.x    = km.PtX;
     lpMsg->pt.y    = km.PtY;
     lpMsg->_pad1   = 0U;
+    if (km.Message >= 0x0200U && km.Message <= 0x020AU) {
+        g_CursorX = km.PtX;
+        g_CursorY = km.PtY;
+    }
     if (km.Message == U32_WM_PAINT && km.Hwnd != 0ULL) {
         U32_WND_SLOT *pws = u32_find_wnd_u64(km.Hwnd);
         if (pws) pws->NeedsPaint = 1U;
@@ -2225,11 +2233,23 @@ int64_t SetWindowLongPtrW(void *hwnd, int32_t nIndex, int64_t dwNewLong) {
     if (nIndex == U32_GWL_STYLE) {
         int64_t prev = (int64_t)(uint64_t)ws->Style;
         ws->Style = (uint32_t)(uint64_t)dwNewLong;
+        if (!ws->IsChild) {
+            struct { int32_t X, Y, W, H; uint32_t Flags, Style, ExStyle; int32_t ZOrderOp; } req;
+            req.X = ws->X; req.Y = ws->Y; req.W = ws->W; req.H = ws->H;
+            req.Flags = 8U; req.Style = ws->Style; req.ExStyle = ws->ExStyle; req.ZOrderOp = 0;
+            (void)u32_syscall4(U32_SYSCALL_SET_WND_POS, ws->Hwnd, (uint64_t)(uintptr_t)&req, 0ULL, 0ULL);
+        }
         return prev;
     }
     if (nIndex == -20) {
         int64_t prev = (int64_t)(uint64_t)ws->ExStyle;
         ws->ExStyle = (uint32_t)(uint64_t)dwNewLong;
+        if (!ws->IsChild) {
+            struct { int32_t X, Y, W, H; uint32_t Flags, Style, ExStyle; int32_t ZOrderOp; } req;
+            req.X = ws->X; req.Y = ws->Y; req.W = ws->W; req.H = ws->H;
+            req.Flags = 8U; req.Style = ws->Style; req.ExStyle = ws->ExStyle; req.ZOrderOp = 0;
+            (void)u32_syscall4(U32_SYSCALL_SET_WND_POS, ws->Hwnd, (uint64_t)(uintptr_t)&req, 0ULL, 0ULL);
+        }
         return prev;
     }
     if (nIndex == U32_GWLP_ID) {
@@ -2546,8 +2566,7 @@ typedef struct _U32_WNDCLASSW_OUT {
 #define U32_REG_MSG_BASE      0xC000U
 
 static void    *g_CurCursor = U32_DEFAULT_CURSOR;
-static int32_t  g_CursorX = 400;
-static int32_t  g_CursorY = 300;
+
 static uint32_t g_NextRegMsg = U32_REG_MSG_BASE;
 static uint32_t g_NextClipFmt = 0xC100U;
 static uint64_t g_NextTimerId = 1ULL;
@@ -2631,17 +2650,35 @@ int32_t MoveWindow(void *hwnd, int32_t X, int32_t Y, int32_t nWidth, int32_t nHe
     U32_WND_SLOT *ws = u32_find_wnd(hwnd);
     if (!ws) return 0;
     ws->X = X; ws->Y = Y; ws->W = nWidth; ws->H = nHeight;
+    if (!ws->IsChild) {
+        struct { int32_t X, Y, W, H; uint32_t Flags, Style, ExStyle; int32_t ZOrderOp; } req;
+        req.X = X; req.Y = Y; req.W = nWidth; req.H = nHeight;
+        req.Flags = 1U | 2U | 4U; req.Style = ws->Style; req.ExStyle = ws->ExStyle; req.ZOrderOp = 0;
+        (void)u32_syscall4(U32_SYSCALL_SET_WND_POS, ws->Hwnd, (uint64_t)(uintptr_t)&req, 0ULL, 0ULL);
+    }
     if (bRepaint) InvalidateRect(hwnd, NULL, 1);
     return 1;
 }
 
 __attribute__((ms_abi))
 int32_t SetWindowPos(void *hwnd, void *hInsertAfter, int32_t X, int32_t Y, int32_t cx, int32_t cy, uint32_t uFlags) {
-    (void)hInsertAfter;
     U32_WND_SLOT *ws = u32_find_wnd(hwnd);
     if (!ws) return 0;
-    if ((uFlags & 0x0002U) == 0U) { ws->X = X; ws->Y = Y; }   /* !SWP_NOMOVE */
-    if ((uFlags & 0x0001U) == 0U) { ws->W = cx; ws->H = cy; } /* !SWP_NOSIZE */
+    uint32_t kflags = 0U;
+    if ((uFlags & 0x0002U) == 0U) { ws->X = X; ws->Y = Y; kflags |= 1U | 2U; }   /* !SWP_NOMOVE */
+    if ((uFlags & 0x0001U) == 0U) { ws->W = cx; ws->H = cy; kflags |= 1U | 4U; } /* !SWP_NOSIZE */
+    int32_t zop = 0;
+    if ((uFlags & 0x0004U) == 0U) { /* !SWP_NOZORDER */
+        intptr_t zi = (intptr_t)hInsertAfter;
+        if (zi == 1) zop = 2;             /* HWND_BOTTOM */
+        else if (zi == 0 || zi == -1) zop = 1; /* HWND_TOP / HWND_TOPMOST */
+    }
+    if (!ws->IsChild && (kflags != 0U || zop != 0)) {
+        struct { int32_t X, Y, W, H; uint32_t Flags, Style, ExStyle; int32_t ZOrderOp; } req;
+        req.X = ws->X; req.Y = ws->Y; req.W = ws->W; req.H = ws->H;
+        req.Flags = kflags; req.Style = ws->Style; req.ExStyle = ws->ExStyle; req.ZOrderOp = zop;
+        (void)u32_syscall4(U32_SYSCALL_SET_WND_POS, ws->Hwnd, (uint64_t)(uintptr_t)&req, 0ULL, 0ULL);
+    }
     if ((uFlags & 0x0040U) != 0U) ShowWindow(hwnd, 5);        /* SWP_SHOWWINDOW */
     if ((uFlags & 0x0080U) != 0U) ShowWindow(hwnd, 0);        /* SWP_HIDEWINDOW */
     return 1;
@@ -3080,6 +3117,11 @@ void *SetCursor(void *hCursor) {
 __attribute__((ms_abi))
 int32_t GetCursorPos(U32_POINT *lpPoint) {
     if (!lpPoint) return 0;
+    int32_t pt[2] = { g_CursorX, g_CursorY };
+    if (u32_syscall4(U32_SYSCALL_QUERY_STATS, (uint64_t)(uintptr_t)pt, 1ULL, 0ULL, 0ULL) == 0) {
+        g_CursorX = pt[0];
+        g_CursorY = pt[1];
+    }
     lpPoint->x = g_CursorX;
     lpPoint->y = g_CursorY;
     return 1;
@@ -3097,8 +3139,7 @@ int32_t GetCursorInfo(U32_CURSORINFO *pci) {
     if (!pci || pci->cbSize < (uint32_t)sizeof(*pci)) return 0;
     pci->flags         = 1U; /* CURSOR_SHOWING */
     pci->hCursor       = g_CurCursor;
-    pci->ptScreenPos.x = g_CursorX;
-    pci->ptScreenPos.y = g_CursorY;
+    (void)GetCursorPos(&pci->ptScreenPos);
     return 1;
 }
 

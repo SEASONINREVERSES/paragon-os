@@ -365,8 +365,8 @@ class ParagonShellController : public QObject,
                                public IParagonShellHost,
                                public QAbstractNativeEventFilter {
 public:
-    ParagonShellController(QApplication &app, const QString &appDir, const QString &cliPreset)
-        : m_app(app), m_appDir(appDir) {
+    ParagonShellController(QApplication &app, const QString &appDir, const QString &cliPreset, bool ciEscExit)
+        : m_app(app), m_appDir(appDir), m_ciEscExit(ciEscExit) {
         loadOobeProfile();
         loadColorSchemes();
         discoverPlugins();
@@ -396,11 +396,13 @@ public:
         if (m_bootOkSent) return;
         m_bootOkSent = true;
         (void)paragonSyscall(SYSCALL64_M68_MARK_BOOT_OK, 0, 0, 0, 0);
-        shellLog(QStringLiteral("[PARAGONSHELL] READY STYLE=%1 PRESET=%2 PLUGINS=%3 SKIPPED_BAD=%4 WORKAREA=%5,%6,%7,%8 BOOT_OK=1")
+        shellLog(QStringLiteral("[PARAGONSHELL] READY STYLE=%1 PRESET=%2 PLUGINS=%3 SKIPPED_BAD=%4 SCREEN=%5x%6 WORKAREA=%7,%8,%9,%10 BOOT_OK=1")
                      .arg(m_activeStyleName,
                           QString::fromLatin1(m_cfg.preset_name))
                      .arg(m_plugins.size())
                      .arg(m_skippedBadPlugins)
+                     .arg(m_screenW)
+                     .arg(m_screenH)
                      .arg(m_workArea.left)
                      .arg(m_workArea.top)
                      .arg(m_workArea.right)
@@ -590,9 +592,28 @@ public:
 #ifdef _WIN32
         MSG *msg = static_cast<MSG *>(message);
         if (!msg) return false;
-        if (msg->message == WM_DISPLAYCHANGE) {
+        if (msg->message == WM_MOUSEMOVE && !m_loggedMouseMove) {
+            m_loggedMouseMove = true;
+            POINT cp = {0, 0};
+            GetCursorPos(&cp);
+            shellLog(QStringLiteral("[PARAGONSHELL] MOUSE_MOVE=1 CURSOR=%1,%2").arg(cp.x).arg(cp.y));
+        } else if (msg->message == WM_LBUTTONDOWN && !m_loggedMouseClick) {
+            m_loggedMouseClick = true;
+            POINT cp = {0, 0};
+            GetCursorPos(&cp);
+            shellLog(QStringLiteral("[PARAGONSHELL] MOUSE_CLICK=1 CURSOR=%1,%2").arg(cp.x).arg(cp.y));
+        }
+        if (msg->message == WM_CLOSE) {
+            shellLog(QStringLiteral("[PARAGONSHELL] CLEAN_EXIT=0"));
+            m_app.quit();
+            return true;
+        } else if (msg->message == WM_DISPLAYCHANGE) {
             int w = static_cast<int>(LOWORD(msg->lParam));
             int h = static_cast<int>(HIWORD(msg->lParam));
+            if (w < 320 || h < 200) {
+                w = GetSystemMetrics(SM_CXSCREEN);
+                h = GetSystemMetrics(SM_CYSCREEN);
+            }
             handleDisplayChange(w, h);
         } else if (msg->message == WM_SETTINGCHANGE) {
             loadAppearanceFromRegistry(false);
@@ -732,8 +753,10 @@ public:
                 return true;
             }
             if (ke->key() == Qt::Key_Escape) {
-                shellLog(QStringLiteral("[PARAGONSHELL] CLEAN_EXIT=0"));
-                m_app.quit();
+                if (m_ciEscExit) {
+                    shellLog(QStringLiteral("[PARAGONSHELL] CLEAN_EXIT=0"));
+                    m_app.quit();
+                }
                 return true;
             }
         }
@@ -1070,6 +1093,9 @@ private:
     int m_screenW = 1024;
     int m_screenH = 768;
     int m_resIdx = 1;
+    bool m_ciEscExit = false;
+    bool m_loggedMouseMove = false;
+    bool m_loggedMouseClick = false;
     bool m_isDark = false;
     bool m_desktopShown = false;
     bool m_bootOkSent = false;
@@ -1099,9 +1125,12 @@ private:
 int main(int argc, char **argv) {
     QString cliPreset;
     QString crashMarker;
+    bool ciEscExit = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--preset") == 0 && i + 1 < argc) {
             cliPreset = QString::fromLatin1(argv[++i]);
+        } else if (std::strcmp(argv[i], "--ci-esc-exit") == 0) {
+            ciEscExit = true;
         } else if (std::strcmp(argv[i], "--crash-once") == 0 && i + 1 < argc) {
             crashMarker = QString::fromLatin1(argv[++i]);
         } else if (std::strcmp(argv[i], "--crash-always") == 0) {
@@ -1141,7 +1170,7 @@ int main(int argc, char **argv) {
         activeStyle = QStringLiteral("breeze");
     }
 
-    ParagonShellController controller(app, appDir, cliPreset);
+    ParagonShellController controller(app, appDir, cliPreset, ciEscExit);
     controller.setActiveStyleName(activeStyle);
     app.installNativeEventFilter(&controller);
     app.installEventFilter(&controller);

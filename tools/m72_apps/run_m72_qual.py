@@ -347,7 +347,7 @@ def run_backend(
         sess2.wait_for("apex64-krnl>", timeout=30.0)
 
         # Launch PARAGONSHELL.EXE -> verify apps.json + core keyboard shortcuts + WO 6 clean exit
-        sess2.send_line(r"run-pe \QUAL\PRGNSHL.EXE")
+        sess2.send_line(r"run-pe \QUAL\PRGNSHL.EXE --ci-esc-exit")
         if not wait_for_marker(sess2, "[PARAGONSHELL] READY ", 90.0):
             raise TimeoutError(f"[{mode}] PARAGONSHELL.EXE did not reach READY")
         time.sleep(0.6)

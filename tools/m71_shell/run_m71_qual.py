@@ -262,7 +262,7 @@ def run_backend_pass(
         if mode == "virtio_gpu" and "backend=bga-lfb" in boot_log:
             backend_ok = False
 
-        sess.send_line(r"run-pe \QUAL\PRGNSHL.EXE")
+        sess.send_line(r"run-pe \QUAL\PRGNSHL.EXE --ci-esc-exit")
 
         ready_ok = wait_for_marker(sess, "[PARAGONSHELL] READY ", 90.0)
         p2_ok = p3_ok = p4_ok = hook_ok = disp_ok = dark_ok = clean_exit_ok = qual_done = False

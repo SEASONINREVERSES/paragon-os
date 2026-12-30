@@ -440,7 +440,7 @@ static void mount_hive_readonly64(void) {
     }
 }
 
-static NTSTATUS launch_disk_pe64_ex(PCSTR path, NTSTATUS *out_exit) {
+static NTSTATUS launch_disk_pe64_cmdline(PCSTR path, PCSTR cmdline, NTSTATUS *out_exit) {
     uint8_t *pe_buf = NULL;
     SIZE_T   pe_sz  = 0;
     NTSTATUS fs_st = Fat32ReadWholeFile(path, &pe_buf, &pe_sz);
@@ -460,7 +460,9 @@ static NTSTATUS launch_disk_pe64_ex(PCSTR path, NTSTATUS *out_exit) {
     Hal64Puts(pe_sha);
     Hal64Puts("\n");
     NTSTATUS exit_st = STATUS_UNSUCCESSFUL;
-    NTSTATUS run_st = Ps64RunNativePeImage(pe_buf, pe_sz, path, &exit_st);
+    NTSTATUS run_st = cmdline
+        ? Ps64RunNativePeImageEx(pe_buf, pe_sz, path, cmdline, &exit_st)
+        : Ps64RunNativePeImage(pe_buf, pe_sz, path, &exit_st);
     ExFreePoolWithTag(pe_buf, FAT_POOL_TAG);
     Hal64Puts("[PS64] "); Hal64Puts(path);
     Hal64Puts(" exited with NTSTATUS=");
@@ -468,6 +470,10 @@ static NTSTATUS launch_disk_pe64_ex(PCSTR path, NTSTATUS *out_exit) {
     Hal64Puts("\n");
     if (out_exit) *out_exit = exit_st;
     return run_st;
+}
+
+static NTSTATUS launch_disk_pe64_ex(PCSTR path, NTSTATUS *out_exit) {
+    return launch_disk_pe64_cmdline(path, NULL, out_exit);
 }
 
 static void launch_disk_pe64(PCSTR path) {
@@ -2871,11 +2877,23 @@ static void run_prompt64(void) {
                    line[3] == '-' && line[4] == 'p' && line[5] == 'e' &&
                    (line[6] == '\0' || line[6] == ' ')) {
             PCSTR arg = (line[6] == ' ') ? &line[7] : "";
+            char pe_path[128];
+            SIZE_T plen = 0;
+            while (arg[plen] != '\0' && arg[plen] != ' ' && plen + 1U < sizeof(pe_path)) {
+                pe_path[plen] = arg[plen];
+                plen++;
+            }
+            if (arg[plen] != '\0' && arg[plen] != ' ') {
+                pe_path[0] = '\0';
+            } else {
+                pe_path[plen] = '\0';
+            }
+            PCSTR pe_cmdline = (arg[plen] == ' ') ? arg : NULL;
             if (g_BootMode64 != APEX_BOOT_DIAG) {
                 Hal64Puts("[QUAL64] REJECT reason=not_diag_mode path=");
-                Hal64Puts(arg);
+                Hal64Puts(pe_path);
                 Hal64Puts(" load_status=0x00000000C0000022 exit_status=0x00000000C0000022 entered=0\n");
-            } else if (!is_valid_qual_pe_path64(arg)) {
+            } else if (!is_valid_qual_pe_path64(pe_path)) {
                 Hal64Puts("[QUAL64] REJECT reason=invalid_path path=");
                 Hal64Puts(arg);
                 Hal64Puts(" load_status=0x00000000C000000D exit_status=0x00000000C000000D entered=0\n");
@@ -2885,8 +2903,8 @@ static void run_prompt64(void) {
                 ExQueryPoolStats(&pool_pre);
                 uint64_t pfn_pre = Mm64GetActivePages();
                 NTSTATUS exit_st = STATUS_UNSUCCESSFUL;
-                (void)SysmonRegisterProcess(1000U, 240U, arg, 256U, FALSE);
-                NTSTATUS load_st = launch_disk_pe64_ex(arg, &exit_st);
+                (void)SysmonRegisterProcess(1000U, 240U, pe_path, 256U, FALSE);
+                NTSTATUS load_st = launch_disk_pe64_cmdline(pe_path, pe_cmdline, &exit_st);
                 SysmonUnregisterProcess(1000U);
                 int entered = NT_SUCCESS(load_st) ? 1 : 0;
                 ExQueryPoolStats(&pool_post);
@@ -2898,7 +2916,7 @@ static void run_prompt64(void) {
                 APEX_USER_FAULT_INFO q_flt;
                 Ps64GetLastUserFault(&q_flt);
                 Hal64Puts("[QUAL64] path=");
-                Hal64Puts(arg);
+                Hal64Puts(pe_path);
                 Hal64Puts(" load_status=");
                 Hal64PrintHex((uint64_t)(uint32_t)load_st);
                 Hal64Puts(" exit_status=");
@@ -2906,7 +2924,7 @@ static void run_prompt64(void) {
                 Hal64Puts(" entered=");
                 Hal64Puts(entered ? "1\n" : "0\n");
                 Hal64Puts("[QUAL64_STATS] path=");
-                Hal64Puts(arg);
+                Hal64Puts(pe_path);
                 Hal64Puts(" pre_pool_live="); Hal64PrintDec((uint64_t)pool_pre.AllocatedBytes);
                 Hal64Puts(" post_pool_live="); Hal64PrintDec((uint64_t)pool_post.AllocatedBytes);
                 Hal64Puts(" cycle_pool_peak="); Hal64PrintDec((uint64_t)pool_post.PeakAllocatedBytes);
@@ -3075,6 +3093,7 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
         ShellSetReleaseMode(TRUE);
         ULONG rtype = 0U, rlen = 4U, oobe_val = 0U;
         BOOLEAN has_oobe = NT_SUCCESS(CmQueryValue("SYSTEM\\Setup", "OobeComplete", &rtype, &oobe_val, &rlen));
+        BOOLEAN legacy_shell = cmdline_has_token(g_BootCmdline64, "apex_legacy_shell=1");
         if (has_oobe) {
             if (disk_ok) {
                 NTSTATUS fl_st = KlogFlushBootLogToDisk();
@@ -3091,12 +3110,42 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
                 (void)Ps64RunNativePeImageEx(wbuf, wsz, "WINLOGON.EXE", "WINLOGON.EXE", &wex);
                 ExFreePoolWithTag(wbuf, FAT_POOL_TAG);
             }
-        } else if (VideoGetModeInfo()->HardwareBacked) {
-            Win32kShowSplashScreen();
-            Win32kCompositeDesktop();
-            ShellRunInteractiveDesktop();
-            if (!ShellGetLastExitClean()) {
-                g_BootAllTestsPass64 = FALSE;
+        } else {
+            BOOLEAN launched_live_shell = FALSE;
+            if (!legacy_shell) {
+                ULONG ps_attr = 0U, ps_sz = 0U;
+                BOOLEAN has_paragonshell = NT_SUCCESS(Fat32GetAttributes("\\APEX\\PARAGONSHELL.EXE", &ps_attr, &ps_sz)) && ps_sz > 0U;
+                if (has_paragonshell) {
+                    uint8_t *wbuf = NULL;
+                    SIZE_T wsz = 0U;
+                    if (NT_SUCCESS(Fat32ReadWholeFile("\\APEX\\WINLOGON.EXE", &wbuf, &wsz)) && wbuf && wsz > 0U) {
+                        if (disk_ok) {
+                            NTSTATUS fl_st = KlogFlushBootLogToDisk();
+                            Hal64Puts("[KLOG64] NTBTLOG_FLUSH ok=");
+                            Hal64Puts(NT_SUCCESS(fl_st) ? "1\n" : "0\n");
+                        }
+                        if (VideoGetModeInfo()->HardwareBacked) {
+                            Win32kShowSplashScreen();
+                        }
+                        Hal64Puts("[RELEASE64] LIVE_BOOT_SHELL=\\APEX\\PARAGONSHELL.EXE\n");
+                        NTSTATUS wex = STATUS_UNSUCCESSFUL;
+                        (void)Ps64RunNativePeImageEx(wbuf, wsz, "WINLOGON.EXE",
+                                                     "WINLOGON.EXE --shell \\APEX\\PARAGONSHELL.EXE", &wex);
+                        ExFreePoolWithTag(wbuf, FAT_POOL_TAG);
+                        launched_live_shell = TRUE;
+                    }
+                }
+                if (!launched_live_shell) {
+                    Hal64Puts("[RELEASE64] NO_PARAGONSHELL_ON_C: reboot and press 'i' at GRUB to run Graphical Installer, or attach disk-template.img\n");
+                }
+            }
+            if (!launched_live_shell && VideoGetModeInfo()->HardwareBacked) {
+                Win32kShowSplashScreen();
+                Win32kCompositeDesktop();
+                ShellRunInteractiveDesktop();
+                if (!ShellGetLastExitClean()) {
+                    g_BootAllTestsPass64 = FALSE;
+                }
             }
         }
         Hal64Puts("[RELEASE64] SERIAL_FALLBACK_READY\n");
