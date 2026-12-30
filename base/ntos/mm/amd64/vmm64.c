@@ -904,22 +904,76 @@ static void pe64_resolve_dll_disk_path(PCSTR resolved, char out_path[320]) {
                 (attr & FAT32_ATTR_DIRECTORY) == 0U) {
                 return;
             }
-        } else if (g_Pe64SearchDir[0] != '\0') {
-            /* 1b. Relative path / subdirectory under executable search dir */
-            SIZE_T idx = 0U;
-            for (SIZE_T i = 0U; g_Pe64SearchDir[i] && idx + 2U < 320U; ++i) {
-                out_path[idx++] = g_Pe64SearchDir[i];
+        } else {
+            BOOLEAN qt5_active = (LdrFindModuleByName("Qt5Core.dll") != NULL ||
+                                  LdrIsModuleLoading("Qt5Core.dll") ||
+                                  LdrFindModuleByName("Qt5Widgets.dll") != NULL ||
+                                  LdrIsModuleLoading("Qt5Widgets.dll") ||
+                                  LdrFindModuleByName("Qt5Gui.dll") != NULL ||
+                                  LdrIsModuleLoading("Qt5Gui.dll")) ? TRUE : FALSE;
+
+            /* 1b. Non-\APEX private executable search dir (e.g. \QUAL, \M72) */
+            if (g_Pe64SearchDir[0] != '\0') {
+                SIZE_T idx = 0U;
+                for (SIZE_T i = 0U; g_Pe64SearchDir[i] && idx + 2U < 320U; ++i) {
+                    out_path[idx++] = g_Pe64SearchDir[i];
+                }
+                out_path[idx++] = '\\';
+                for (SIZE_T i = 0U; resolved[i] && idx + 1U < 320U; ++i) {
+                    out_path[idx++] = (resolved[i] == '/') ? '\\' : resolved[i];
+                }
+                out_path[idx] = '\0';
+                ULONG attr = 0U;
+                if (NT_SUCCESS(Fat32GetAttributes(out_path, &attr, NULL)) &&
+                    (attr & FAT32_ATTR_DIRECTORY) == 0U) {
+                    return;
+                }
             }
-            out_path[idx++] = '\\';
-            for (SIZE_T i = 0U; resolved[i] && idx + 1U < 320U; ++i) {
-                char c = (resolved[i] == '/') ? '\\' : resolved[i];
-                out_path[idx++] = c;
+
+            /* 1c. When Qt5 runtime is active in \APEX\, prefer \APEX\QT5\ for Tier-2/Wine DLLs */
+            if (qt5_active) {
+                const char *qt_pfx = "\\APEX\\QT5\\";
+                SIZE_T idx = 0U;
+                while (qt_pfx[idx]) { out_path[idx] = qt_pfx[idx]; idx++; }
+                for (SIZE_T i = 0U; resolved[i] && idx + 1U < 320U; ++i) {
+                    out_path[idx++] = (resolved[i] == '/') ? '\\' : resolved[i];
+                }
+                out_path[idx] = '\0';
+                ULONG attr = 0U;
+                if (NT_SUCCESS(Fat32GetAttributes(out_path, &attr, NULL)) &&
+                    (attr & FAT32_ATTR_DIRECTORY) == 0U) {
+                    return;
+                }
             }
-            out_path[idx] = '\0';
-            ULONG attr = 0U;
-            if (NT_SUCCESS(Fat32GetAttributes(out_path, &attr, NULL)) &&
-                (attr & FAT32_ATTR_DIRECTORY) == 0U) {
-                return;
+
+            /* 1d. Always check system \APEX\<resolved> before falling back to \APEX\QT5\<resolved> */
+            {
+                const char *ap_pfx = "\\APEX\\";
+                SIZE_T idx = 0U;
+                while (ap_pfx[idx]) { out_path[idx] = ap_pfx[idx]; idx++; }
+                for (SIZE_T i = 0U; resolved[i] && idx + 1U < 320U; ++i) {
+                    out_path[idx++] = (resolved[i] == '/') ? '\\' : resolved[i];
+                }
+                out_path[idx] = '\0';
+                ULONG attr = 0U;
+                if (NT_SUCCESS(Fat32GetAttributes(out_path, &attr, NULL)) &&
+                    (attr & FAT32_ATTR_DIRECTORY) == 0U) {
+                    return;
+                }
+            }
+            {
+                const char *qt_pfx = "\\APEX\\QT5\\";
+                SIZE_T idx = 0U;
+                while (qt_pfx[idx]) { out_path[idx] = qt_pfx[idx]; idx++; }
+                for (SIZE_T i = 0U; resolved[i] && idx + 1U < 320U; ++i) {
+                    out_path[idx++] = (resolved[i] == '/') ? '\\' : resolved[i];
+                }
+                out_path[idx] = '\0';
+                ULONG attr = 0U;
+                if (NT_SUCCESS(Fat32GetAttributes(out_path, &attr, NULL)) &&
+                    (attr & FAT32_ATTR_DIRECTORY) == 0U) {
+                    return;
+                }
             }
         }
     }

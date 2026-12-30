@@ -4651,7 +4651,7 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                 }
                 Ke64ReleaseSpinLockIrqRestore(&g_SchedLock64, &ls);
                 if (s_base != 0ULL && s_size > 0ULL) { (void)Mm65UnregisterGuardStack(cur_pr->Cr3Phys, s_base); Mm64FreeUserRegion(s_base, s_size); }
-                if (t_va != 0ULL) Mm64FreeUserRegion(t_va, PAGE_SIZE);
+                if (t_va != 0ULL) Mm64FreeUserRegion(t_va, 2U * PAGE_SIZE);
                 return STATUS_SUCCESS;
             }
             if (a0 < APEX64_FILE_HANDLE_BASE || a0 >= APEX64_FILE_HANDLE_BASE + APEX64_MAX_FILE_HANDLES) {
@@ -5406,7 +5406,7 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                 Ke64ReleaseSpinLockIrqRestore(&g_SchedLock64, &ls);
                 if (rb == 0ULL && rt == 0ULL) break;
                 if (rb != 0ULL && rs > 0ULL) { (void)Mm65UnregisterGuardStack(g_UserProcs64[cur_pidx].Cr3Phys, rb); Mm64FreeUserRegion(rb, rs); }
-                if (rt != 0ULL) Mm64FreeUserRegion(rt, PAGE_SIZE);
+                if (rt != 0ULL) Mm64FreeUserRegion(rt, 2U * PAGE_SIZE);
             }
             Ke64AcquireSpinLockIrqSave(&g_SchedLock64, DISPATCH_LEVEL, &ls);
             uint32_t slot = MAX_USER_THREADS64;
@@ -5436,7 +5436,7 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                 Ke64ReleaseSpinLockIrqRestore(&g_SchedLock64, &ls);
                 return st1;
             }
-            NTSTATUS st2 = Mm64AllocUserRegion(w_teb_va, PAGE_SIZE, PAGE64_USER | PAGE64_RW | PAGE64_NX);
+            NTSTATUS st2 = Mm64AllocUserRegion(w_teb_va, 2U * PAGE_SIZE, PAGE64_USER | PAGE64_RW | PAGE64_NX);
             if (!NT_SUCCESS(st2)) {
                 (void)Mm65UnregisterGuardStack(g_UserProcs64[cur_pidx].Cr3Phys, w_stack_lo);
                 Ke64AcquireSpinLockIrqSave(&g_SchedLock64, DISPATCH_LEVEL, &ls);
@@ -5530,7 +5530,7 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
             Ke64ReleaseSpinLockIrqRestore(&g_SchedLock64, &ls);
 
             if (s_base != 0ULL && s_size > 0ULL) { (void)Mm65UnregisterGuardStack(g_UserProcs64[cur_pidx].Cr3Phys, s_base); Mm64FreeUserRegion(s_base, s_size); }
-            if (t_va != 0ULL) Mm64FreeUserRegion(t_va, PAGE_SIZE);
+            if (t_va != 0ULL) Mm64FreeUserRegion(t_va, 2U * PAGE_SIZE);
             if (a1 != 0ULL) {
                 volatile NTSTATUS cp_st = STATUS_SUCCESS;
                 APEX_TRY {

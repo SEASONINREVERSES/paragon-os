@@ -605,9 +605,13 @@ private:
 };
 
 int main(int argc, char *argv[]) {
+    QCoreApplication::addLibraryPath(QStringLiteral("C:/APEX/QT5"));
+    QCoreApplication::addLibraryPath(QStringLiteral("C:/APEX/QT5/styles"));
     QApplication app(argc, argv);
     const QString appDir = QCoreApplication::applicationDirPath();
     QCoreApplication::addLibraryPath(appDir);
+    QCoreApplication::addLibraryPath(appDir + QStringLiteral("/QT5"));
+    QCoreApplication::addLibraryPath(QStringLiteral("C:/APEX/QT5/styles"));
 
     if (QStyle *breeze = QStyleFactory::create(QStringLiteral("breeze"))) {
         app.setStyle(breeze);

@@ -83,6 +83,9 @@ def load_payload_manifest(repo_root: Path) -> dict:
     return data
 
 
+INTEGRATED_APEX_ROOT_FILES = {"PARAGONSHELL.EXE", "PARAGONSET.EXE", "PRGNMON.EXE", "QT.CONF"}
+
+
 def validate_release_payload_manifest(
     payload_manifest: dict,
     version: str,
@@ -90,13 +93,21 @@ def validate_release_payload_manifest(
     bundle_filenames: list[str],
     root_dirs: list[str] | None = None,
     integrated_mode: bool = False,
+    require_integrated: bool = False,
 ) -> None:
     expected_disk = sorted(f.upper() for f in payload_manifest["release_disk_files"])
     if integrated_mode:
+        raw_upper = {f.upper().rstrip("/") for f in disk_filenames}
+        if require_integrated:
+            missing_ux_root = sorted(INTEGRATED_APEX_ROOT_FILES - raw_upper)
+            if missing_ux_root:
+                raise RuntimeError(
+                    f"WO-M74.1 FAIL-CLOSED: Integrated disk missing required \APEX\ UX files: {missing_ux_root}"
+                )
         actual_disk = sorted(
-            f.upper().rstrip("/")
-            for f in disk_filenames
-            if f.upper().rstrip("/") not in ("QT5", "CONFIG", "PARAGON")
+            f
+            for f in raw_upper
+            if f not in ("QT5", "CONFIG", "PARAGON") and f not in INTEGRATED_APEX_ROOT_FILES
         )
     else:
         actual_disk = sorted(f.upper() for f in disk_filenames)
@@ -1117,6 +1128,9 @@ def build_integrated_fat32_disk(
     wine_dlls_dir: Path | None,
     tier2_dlls_dir: Path | None,
     qt_bundle_dir: Path | None,
+    repo_root: Path | None = None,
+    ux_bundle_dir: Path | None = None,
+    breeze_icons_dir: Path | None = None,
 ) -> list[dict]:
     r"""Master a deterministic MBR+FAT32 disk of disk_size_mib MiB with verbatim \APEX\ + \APEX\QT5\."""
     if disk_size_mib < 64:
@@ -1245,6 +1259,166 @@ def build_integrated_fat32_disk(
                 "source_group": group_name,
             })
 
+    created_apex_subdirs: set[str] = {"QT5"}
+
+    def _ensure_apex_subdir(rel_dir: str) -> None:
+        if not rel_dir or rel_dir == ".":
+            return
+        acc = ""
+        for part in rel_dir.strip("/").split("/"):
+            acc = f"{acc}/{part}" if acc else part
+            if acc not in created_apex_subdirs:
+                subprocess.run(
+                    ["mmd", "-D", "o", "-i", img_spec, f"::/APEX/{acc}"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                created_apex_subdirs.add(acc)
+
+    ux_skip_files = {"THEMEPK.ZIP", "PRGNSHL.EXE", "PRGNSET.EXE"}
+    ux_root_exes = {"PARAGONSHELL.EXE", "PARAGONSET.EXE", "PRGNMON.EXE"}
+    ux_skip_configs = {
+        "BREEZELIGHT.COLORS", "BREEZEDARK.COLORS",
+        "PANELS.DEFAULT.JSON", "APPS.JSON",
+        "PARAGON-BREEZE-LIGHT.SVG", "PARAGON-BREEZE-DARK.SVG", "CLASSIC-NT.SVG",
+    }
+
+    if ux_bundle_dir is not None:
+        if not ux_bundle_dir.is_dir():
+            raise RuntimeError(f"Missing ux_bundle_dir: {ux_bundle_dir}")
+        for exe_name in ("PARAGONSHELL.EXE", "PARAGONSET.EXE", "PRGNMON.EXE"):
+            ep = ux_bundle_dir / exe_name
+            if ep.is_file():
+                subprocess.run(
+                    ["mcopy", "-o", "-i", img_spec, str(ep), f"::/APEX/{exe_name}"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                staged_entries.append({
+                    "path": f"\\APEX\\{exe_name}",
+                    "size": ep.stat().st_size,
+                    "sha256": sha256_file(ep),
+                    "source_group": "paragon_ux_apps",
+                })
+        for fp in sorted(ux_bundle_dir.rglob("*")):
+            if not fp.is_file():
+                continue
+            rel = fp.relative_to(ux_bundle_dir).as_posix()
+            if rel.upper() in ux_skip_files or rel.upper() in ux_root_exes or rel.upper() in ux_skip_configs:
+                continue
+            _ensure_subdir(fp.relative_to(ux_bundle_dir).parent.as_posix())
+            subprocess.run(
+                ["mcopy", "-o", "-i", img_spec, str(fp), f"::/APEX/QT5/{rel}"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            staged_entries.append({
+                "path": "\\APEX\\QT5\\" + rel.replace("/", "\\"),
+                "size": fp.stat().st_size,
+                "sha256": sha256_file(fp),
+                "source_group": "paragon_ux_runtime",
+            })
+
+    if ux_bundle_dir is not None or qt_bundle_dir is not None:
+        with tempfile.NamedTemporaryFile(prefix="apex_qtconf_", suffix=".conf", delete=False) as tf:
+            tf.write(b"[Paths]\nPlugins=QT5\n")
+            qtconf_tmp = Path(tf.name)
+        try:
+            subprocess.run(
+                ["mcopy", "-o", "-i", img_spec, str(qtconf_tmp), "::/APEX/qt.conf"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            staged_entries.append({
+                "path": "\\APEX\\qt.conf",
+                "size": qtconf_tmp.stat().st_size,
+                "sha256": sha256_file(qtconf_tmp),
+                "source_group": "paragon_ux_runtime",
+            })
+        finally:
+            qtconf_tmp.unlink(missing_ok=True)
+
+    if repo_root is not None:
+        for src_sub, dst_sub in (
+            (repo_root / "assets" / "config", "CONFIG"),
+            (repo_root / "assets" / "themes" / "colors", "PARAGON/THEMES/COLORS"),
+            (repo_root / "assets" / "wallpapers", "PARAGON/WALLPAPERS"),
+        ):
+            if src_sub.is_dir():
+                _ensure_apex_subdir(dst_sub)
+                for fp in sorted(src_sub.rglob("*")):
+                    if not fp.is_file():
+                        continue
+                    rel = fp.relative_to(src_sub).as_posix()
+                    parent_rel = fp.relative_to(src_sub).parent.as_posix()
+                    if parent_rel and parent_rel != ".":
+                        _ensure_apex_subdir(f"{dst_sub}/{parent_rel}")
+                    subprocess.run(
+                        ["mcopy", "-o", "-i", img_spec, str(fp), f"::/APEX/{dst_sub}/{rel}"],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                    )
+                    staged_entries.append({
+                        "path": "\\APEX\\" + f"{dst_sub}/{rel}".replace("/", "\\"),
+                        "size": fp.stat().st_size,
+                        "sha256": sha256_file(fp),
+                        "source_group": "paragon_ux_assets",
+                    })
+
+    if breeze_icons_dir is not None:
+        if not breeze_icons_dir.is_dir():
+            raise RuntimeError(f"Missing breeze_icons_dir: {breeze_icons_dir}")
+        _ensure_apex_subdir("PARAGON/ICONS")
+        for tgz in (
+            breeze_icons_dir / "breeze-icons.tar.gz",
+            breeze_icons_dir.parent / f"{breeze_icons_dir.name}.tar.gz",
+            breeze_icons_dir.parent / "breeze-icons.tar.gz",
+        ):
+            if tgz.is_file():
+                subprocess.run(
+                    ["mcopy", "-o", "-i", img_spec, str(tgz), "::/APEX/PARAGON/ICONS/breeze-icons.tar.gz"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                staged_entries.append({
+                    "path": "\\APEX\\PARAGON\\ICONS\\breeze-icons.tar.gz",
+                    "size": tgz.stat().st_size,
+                    "sha256": sha256_file(tgz),
+                    "source_group": "curated_breeze_icons",
+                })
+                break
+        for rel in (
+            "breeze/index.theme",
+            "breeze/aliases.map",
+            "breeze-dark/index.theme",
+            "breeze-dark/aliases.map",
+            "COPYING.LIB",
+            "COPYING-ICONS",
+        ):
+            fp = breeze_icons_dir / rel
+            if fp.is_file():
+                parent_rel = Path(rel).parent.as_posix()
+                if parent_rel and parent_rel != ".":
+                    _ensure_apex_subdir(f"PARAGON/ICONS/{parent_rel}")
+                subprocess.run(
+                    ["mcopy", "-o", "-i", img_spec, str(fp), f"::/APEX/PARAGON/ICONS/{rel}"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                staged_entries.append({
+                    "path": "\\APEX\\PARAGON\\ICONS\\" + rel.replace("/", "\\"),
+                    "size": fp.stat().st_size,
+                    "sha256": sha256_file(fp),
+                    "source_group": "curated_breeze_icons",
+                })
+
     return staged_entries
 
 
@@ -1259,11 +1433,17 @@ def build_bundle(
     wine_dlls_dir: Path | None = None,
     tier2_dlls_dir: Path | None = None,
     qt_bundle_dir: Path | None = None,
+    ux_bundle_dir: Path | None = None,
+    breeze_icons_dir: Path | None = None,
+    require_integrated: bool = False,
 ) -> dict:
-    integrated_mode = (disk_size_mib > 16) or any(
-        d is not None for d in (wine_dlls_dir, tier2_dlls_dir, qt_bundle_dir)
+    integrated_mode = require_integrated or (disk_size_mib > 16) or any(
+        d is not None for d in (wine_dlls_dir, tier2_dlls_dir, qt_bundle_dir, ux_bundle_dir, breeze_icons_dir)
     )
-    effective_disk_mib = disk_size_mib if (not integrated_mode or disk_size_mib >= 64) else 512
+    if require_integrated and disk_size_mib < 512:
+        effective_disk_mib = 512
+    else:
+        effective_disk_mib = disk_size_mib if (not integrated_mode or disk_size_mib >= 64) else 512
     out_dir.mkdir(parents=True, exist_ok=True)
     bundle_dir = out_dir / BUNDLE_NAME
     if bundle_dir.exists():
@@ -1360,6 +1540,12 @@ def build_bundle(
                 mkpkg_cmd.extend(["--tier2-dlls-dir", str(tier2_dlls_dir)])
             if qt_bundle_dir is not None:
                 mkpkg_cmd.extend(["--qt-bundle-dir", str(qt_bundle_dir)])
+            if ux_bundle_dir is not None:
+                mkpkg_cmd.extend(["--ux-bundle-dir", str(ux_bundle_dir)])
+            if breeze_icons_dir is not None:
+                mkpkg_cmd.extend(["--breeze-icons-dir", str(breeze_icons_dir)])
+            if require_integrated:
+                mkpkg_cmd.append("--require-integrated")
             subprocess.run(mkpkg_cmd, check=True, env=det_env)
             build_iso(kernel_elf, iso_path, repo_root=repo_root, install_pkg_dir=pkg_dir)
 
@@ -1432,6 +1618,9 @@ def build_bundle(
                     wine_dlls_dir=wine_dlls_dir,
                     tier2_dlls_dir=tier2_dlls_dir,
                     qt_bundle_dir=qt_bundle_dir,
+                    repo_root=repo_root,
+                    ux_bundle_dir=ux_bundle_dir,
+                    breeze_icons_dir=breeze_icons_dir,
                 )
         fsck_status = verify_fsck_fat(disk_path, require=require_fsck)
 
@@ -1589,6 +1778,7 @@ def build_bundle(
         [p.name for p in bundle_dir.iterdir() if p.is_file()],
         root_dirs=root_dirs,
         integrated_mode=integrated_mode,
+        require_integrated=require_integrated,
     )
 
     # Package tar.gz and zip
@@ -1803,6 +1993,9 @@ def main() -> int:
     ap.add_argument("--wine-dlls-dir", default=None, help="Directory with M48 Wine 10.0 PE64 DLLs to bundle into \\APEX\\QT5\\")
     ap.add_argument("--tier2-dlls-dir", default=None, help="Directory with 15 M49 MIT Tier 2 DLLs to bundle into \\APEX\\QT5\\")
     ap.add_argument("--qt-bundle-dir", default=None, help="Directory with upstream ICU-free Qt 5.15.2 + platforms/qwindows.dll + WO8QT.EXE")
+    ap.add_argument("--ux-bundle-dir", default=None, help="Directory with Paragon UX apps/widgets/Breeze/Qt5 bundle")
+    ap.add_argument("--breeze-icons-dir", default=None, help="Directory with curated breeze-icons staged files")
+    ap.add_argument("--require-integrated", action="store_true", help="WO-M74.1 fail-closed enforcement requiring full integrated runtime & UX payload")
     ap.add_argument("--self-test", action="store_true", help="Run offline bundle & launcher self-test")
     args = ap.parse_args()
 
@@ -1819,6 +2012,9 @@ def main() -> int:
         wine_dlls_dir=Path(args.wine_dlls_dir).resolve() if args.wine_dlls_dir else None,
         tier2_dlls_dir=Path(args.tier2_dlls_dir).resolve() if args.tier2_dlls_dir else None,
         qt_bundle_dir=Path(args.qt_bundle_dir).resolve() if args.qt_bundle_dir else None,
+        ux_bundle_dir=Path(args.ux_bundle_dir).resolve() if args.ux_bundle_dir else None,
+        breeze_icons_dir=Path(args.breeze_icons_dir).resolve() if args.breeze_icons_dir else None,
+        require_integrated=args.require_integrated,
     )
     print(f"[M30_BUNDLE] PASS built {BUNDLE_NAME} -> {info['out_dir'] if 'out_dir' in info else args.out_dir}")
     print(f"[M30_BUNDLE] fsck.fat template: {info['fsck_status']}")

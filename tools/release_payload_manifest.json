@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "manifest_version": "m73-v054-v1",
+  "manifest_version": "m74-1-v054-1-v1",
   "description": "Versioned fail-closed release payload inventory separating shipped release files from dev/regression and qualification fixtures.",
   "source_date_epoch": 1796515200,
   "release_disk_files": [
@@ -84,9 +84,6 @@
     "M16FIX.TXT",
     "M27BAD.GZ",
     "M27DATA.BIN",
-    "QWINDOWS.DLL",
-    "SHLWAPI.DLL",
-    "VERSION.DLL",
     "WIN32HEL.EXE"
   ],
   "qualification_forbidden_dirs": [
@@ -105,10 +102,14 @@
     "\\APEX\\PARAGONSHELL.EXE",
     "\\APEX\\PARAGONSET.EXE",
     "\\APEX\\PRGNMON.EXE",
+    "\\APEX\\qt.conf",
     "\\APEX\\QT5\\Qt5Core.dll",
     "\\APEX\\QT5\\Qt5Gui.dll",
     "\\APEX\\QT5\\Qt5Widgets.dll",
     "\\APEX\\QT5\\Qt5Svg.dll",
+    "\\APEX\\QT5\\libgcc_s_seh-1.dll",
+    "\\APEX\\QT5\\libstdc++-6.dll",
+    "\\APEX\\QT5\\libwinpthread-1.dll",
     "\\APEX\\QT5\\platforms\\qwindows.dll",
     "\\APEX\\QT5\\imageformats\\qsvg.dll",
     "\\APEX\\QT5\\iconengines\\qsvgicon.dll",
@@ -123,5 +124,35 @@
     "\\APEX\\QT5\\widgets\\w_quick.dll",
     "\\APEX\\QT5\\widgets\\w_showdk.dll",
     "\\APEX\\QT5\\widgets\\w_spacer.dll"
+  ],
+  "integrated_wine_files": [
+    "\\APEX\\QT5\\SHLWAPI.DLL",
+    "\\APEX\\QT5\\VERSION.DLL"
+  ],
+  "integrated_tier2_files": [
+    "\\APEX\\QT5\\ADVAPI32.DLL",
+    "\\APEX\\QT5\\OLE32.DLL",
+    "\\APEX\\QT5\\SHELL32.DLL",
+    "\\APEX\\QT5\\IMM32.DLL",
+    "\\APEX\\QT5\\UXTHEME.DLL",
+    "\\APEX\\QT5\\DWMAPI.DLL",
+    "\\APEX\\QT5\\OLEAUT32.DLL",
+    "\\APEX\\QT5\\WS2_32.DLL",
+    "\\APEX\\QT5\\WINMM.DLL",
+    "\\APEX\\QT5\\NETAPI32.DLL",
+    "\\APEX\\QT5\\WTSAPI32.DLL",
+    "\\APEX\\QT5\\D3D11.DLL",
+    "\\APEX\\QT5\\DXGI.DLL",
+    "\\APEX\\QT5\\MPR.DLL",
+    "\\APEX\\QT5\\USERENV.DLL"
+  ],
+  "integrated_breeze_icons_files": [
+    "\\APEX\\PARAGON\\ICONS\\breeze-icons.tar.gz",
+    "\\APEX\\PARAGON\\ICONS\\breeze\\index.theme",
+    "\\APEX\\PARAGON\\ICONS\\breeze\\aliases.map",
+    "\\APEX\\PARAGON\\ICONS\\breeze-dark\\index.theme",
+    "\\APEX\\PARAGON\\ICONS\\breeze-dark\\aliases.map",
+    "\\APEX\\PARAGON\\ICONS\\COPYING.LIB",
+    "\\APEX\\PARAGON\\ICONS\\COPYING-ICONS"
   ]
 }

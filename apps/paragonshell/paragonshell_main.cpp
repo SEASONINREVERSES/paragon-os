@@ -837,6 +837,8 @@ private:
     void discoverPlugins() {
         QStringList searchDirs;
         searchDirs << (m_appDir + QStringLiteral("/widgets"))
+                   << (m_appDir + QStringLiteral("/QT5/widgets"))
+                   << QStringLiteral("C:/APEX/QT5/widgets")
                    << QStringLiteral("\\APEX\\PARAGON\\WIDGETS");
 
         for (const QString &dirPath : searchDirs) {
@@ -871,10 +873,10 @@ private:
                     shellLog(QStringLiteral("[PARAGONSHELL] PLUGIN_OK=%1 FILE=%2")
                                  .arg(wid, fi.fileName()));
                 } else {
-                    loader->unload();
                     delete loader;
                 }
             }
+            if (!m_plugins.isEmpty()) break;
         }
     }
 
@@ -1124,10 +1126,14 @@ int main(int argc, char **argv) {
         }
     }
 
+    QCoreApplication::addLibraryPath(QStringLiteral("C:/APEX/QT5"));
+    QCoreApplication::addLibraryPath(QStringLiteral("C:/APEX/QT5/styles"));
     QApplication app(argc, argv);
     QString appDir = QCoreApplication::applicationDirPath();
     QCoreApplication::addLibraryPath(appDir);
+    QCoreApplication::addLibraryPath(appDir + QStringLiteral("/QT5"));
     QCoreApplication::addLibraryPath(appDir + QStringLiteral("/styles"));
+    QCoreApplication::addLibraryPath(QStringLiteral("C:/APEX/QT5/styles"));
 
     QString activeStyle = QStringLiteral("fusion");
     if (QStyle *breeze = QStyleFactory::create(QStringLiteral("breeze"))) {

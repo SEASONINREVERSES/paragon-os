@@ -53,7 +53,7 @@ import run_m70_qt_qual as m70  # type: ignore
 
 PART_START_LBA = 2048
 PART_OFFSET = PART_START_LBA * 512
-DISK_SIZE_MIB = 64
+DISK_SIZE_MIB = 256
 
 WIDGET_DLLS = [
     "w_launch.dll", "w_taskbr.dll", "w_tray.dll", "w_clock.dll", "w_sysmon.dll",

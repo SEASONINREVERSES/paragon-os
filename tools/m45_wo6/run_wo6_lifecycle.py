@@ -187,7 +187,7 @@ def hash_apex_dir(disk_img: Path) -> dict[str, str]:
     with tempfile.TemporaryDirectory(prefix="wo6_apex_") as td:
         for ln in r.stdout.splitlines():
             s = ln.strip()
-            if not s.startswith("::/APEX/"):
+            if not s.startswith("::/APEX/") or s.endswith("/"):
                 continue
             name = s.split("/")[-1].strip().upper()
             if not name:
