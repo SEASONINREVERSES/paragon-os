@@ -18,7 +18,9 @@
 typedef struct _WND_OBJECT {
     HWND    Handle;
     BOOLEAN InUse;
+    BOOLEAN Visible;
     ULONG   Style;
+    ULONG   ExStyle;
     ULONG   ZOrder;
     LONG    X, Y, W, H;
     char    Title[48];
@@ -44,6 +46,12 @@ static uint32_t   g_Backbuffer[WIN32K_MAX_BACKBUF_PIXELS];
 static BOOLEAN    g_BackbufferValid = FALSE;
 static LONG       g_LastCursorX     = -1;
 static LONG       g_LastCursorY     = -1;
+static BOOLEAN    g_Ring3ShellActive = FALSE;
+
+static BOOLEAN wnd_is_frameless(const WND_OBJECT *w) {
+    if (!w || w->Style == 0U) return FALSE;
+    return ((w->Style & WS_POPUP) != 0U || (w->Style & WS_CAPTION) == 0U) ? TRUE : FALSE;
+}
 
 static const uint8_t *get_glyph(char c) {
     static const uint8_t blank[7] = {0,0,0,0,0,0,0};
@@ -190,8 +198,13 @@ static ULONG g_ShadowCounters[6];
 #endif
 
 NTSTATUS Win32kInitialize(void) {
-    for (ULONG i = 0; i < MAX_WINDOWS; ++i) g_Windows[i].InUse = FALSE;
+    for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
+        g_Windows[i].InUse = FALSE;
+        g_Windows[i].Visible = FALSE;
+        g_Windows[i].ExStyle = 0U;
+    }
     g_StartMenuOpen = FALSE;
+    g_Ring3ShellActive = FALSE;
 #ifdef __x86_64__
     M69Initialize();
 #endif
@@ -211,10 +224,12 @@ NTSTATUS Win32kInitialize(void) {
 HWND Win32kCreateWindow(PCSTR title, LONG x, LONG y, LONG w, LONG h, ULONG style) {
     for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
         if (!g_Windows[i].InUse) {
-            g_Windows[i].InUse  = TRUE;
-            g_Windows[i].Handle = (HWND)(0x00010000U + i);
-            g_Windows[i].Style  = style;
-            g_Windows[i].ZOrder = g_NextZOrder++;
+            g_Windows[i].InUse   = TRUE;
+            g_Windows[i].Visible = (style == 0U || (style & WS_VISIBLE) != 0U) ? TRUE : FALSE;
+            g_Windows[i].Handle  = (HWND)(0x00010000U + i);
+            g_Windows[i].Style   = style;
+            g_Windows[i].ExStyle = 0U;
+            g_Windows[i].ZOrder  = g_NextZOrder++;
             g_Windows[i].X = x; g_Windows[i].Y = y; g_Windows[i].W = w; g_Windows[i].H = h;
             str_copy(g_Windows[i].Title, title ? title : "Window", sizeof(g_Windows[i].Title));
             g_Windows[i].BodyLine1[0] = '\0';
@@ -254,6 +269,37 @@ void Win32kMoveWindow(HWND hwnd, LONG new_x, LONG new_y) {
     }
 }
 
+void Win32kSetWindowBounds(HWND hwnd, LONG x, LONG y, LONG w, LONG h) {
+    for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
+        if (g_Windows[i].InUse && g_Windows[i].Handle == hwnd) {
+            g_Windows[i].X = x;
+            g_Windows[i].Y = y;
+            if (w > 0) g_Windows[i].W = w;
+            if (h > 0) g_Windows[i].H = h;
+            return;
+        }
+    }
+}
+
+void Win32kSetWindowVisible(HWND hwnd, BOOLEAN visible) {
+    for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
+        if (g_Windows[i].InUse && g_Windows[i].Handle == hwnd) {
+            g_Windows[i].Visible = visible;
+            return;
+        }
+    }
+}
+
+void Win32kSetWindowStyles(HWND hwnd, ULONG style, ULONG ex_style) {
+    for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
+        if (g_Windows[i].InUse && g_Windows[i].Handle == hwnd) {
+            g_Windows[i].Style = style;
+            g_Windows[i].ExStyle = ex_style;
+            return;
+        }
+    }
+}
+
 void Win32kBringToFront(HWND hwnd) {
     for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
         if (g_Windows[i].InUse && g_Windows[i].Handle == hwnd) {
@@ -264,6 +310,37 @@ void Win32kBringToFront(HWND hwnd) {
     }
 }
 
+void Win32kSendToBottom(HWND hwnd) {
+    ULONG target_idx = MAX_WINDOWS;
+    ULONG min_z = 0xFFFFFFFFU;
+    for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
+        if (!g_Windows[i].InUse) continue;
+        if (g_Windows[i].Handle == hwnd) {
+            target_idx = i;
+        } else if (g_Windows[i].ZOrder < min_z) {
+            min_z = g_Windows[i].ZOrder;
+        }
+    }
+    if (target_idx == MAX_WINDOWS) return;
+    if (min_z == 0xFFFFFFFFU) {
+        g_Windows[target_idx].ZOrder = 1U;
+    } else if (min_z > 1U) {
+        g_Windows[target_idx].ZOrder = min_z - 1U;
+    } else {
+        for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
+            if (g_Windows[i].InUse && i != target_idx) {
+                g_Windows[i].ZOrder++;
+            }
+        }
+        g_Windows[target_idx].ZOrder = 1U;
+        if (g_NextZOrder < 0x7FFFFFFFU) g_NextZOrder++;
+    }
+}
+
+void Win32kSetRing3ShellActive(BOOLEAN active) {
+    g_Ring3ShellActive = active;
+}
+
 HWND Win32kHitTest(LONG mx, LONG my, int *out_region, LONG *out_rel_x, LONG *out_rel_y) {
     HWND best_hwnd = 0;
     ULONG best_z   = 0;
@@ -271,7 +348,7 @@ HWND Win32kHitTest(LONG mx, LONG my, int *out_region, LONG *out_rel_x, LONG *out
     LONG rx = 0, ry = 0;
 
     for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
-        if (!g_Windows[i].InUse) continue;
+        if (!g_Windows[i].InUse || !g_Windows[i].Visible) continue;
         WND_OBJECT *w = &g_Windows[i];
         if (mx >= w->X && mx < w->X + w->W && my >= w->Y && my < w->Y + w->H) {
             if (w->ZOrder >= best_z) {
@@ -279,8 +356,10 @@ HWND Win32kHitTest(LONG mx, LONG my, int *out_region, LONG *out_rel_x, LONG *out
                 best_hwnd = w->Handle;
                 rx        = mx - w->X;
                 ry        = my - w->Y;
-                if (mx >= w->X + w->W - 22 && mx <= w->X + w->W - 4 &&
-                    my >= w->Y + 4 && my <= w->Y + 22) {
+                if (wnd_is_frameless(w)) {
+                    best_reg = HIT_CLIENT;
+                } else if (mx >= w->X + w->W - 22 && mx <= w->X + w->W - 4 &&
+                           my >= w->Y + 4 && my <= w->Y + 22) {
                     best_reg = HIT_CLOSE_BTN;
                 } else if (my <= w->Y + 24) {
                     best_reg = HIT_TITLEBAR;
@@ -594,44 +673,46 @@ void Win32kCompositeDesktop(void) {
 
     /* 1. Free-to-Use Wallpaper Engine + Optional Architectural Grid */
     WallpaperRenderBackground(sw, sh);
-    EngDrawApexLogo(sw - 64, 52, 1, th->WindowFrameBg, th->AccentColor);
-
-    /* Phase 14B: Desktop Shortcut Icons (FOSS Adwaita 24x24 ARGB + DejaVu Sans) */
-    static const struct { PCSTR label; APEX_ICON_ID icon; } kShortcutsReg[8] = {
-        { "My Computer",  ApexIconComputer   },
-        { "Explorer",     ApexIconFolder     },
-        { "Web Browser",  ApexIconBrowser    },
-        { "Media Player", ApexIconMedia      },
-        { "Notepad",      ApexIconEditor     },
-        { "Calculator",   ApexIconCalculator },
-        { "Paint",        ApexIconPaint      },
-        { "Games",        ApexIconGames      }
-    };
-    static const struct { PCSTR label; APEX_ICON_ID icon; } kShortcutsRel[8] = {
-        { "Settings",     ApexIconComputer   },
-        { "Explorer*",    ApexIconFolder     },
-        { "Viewer*",      ApexIconBrowser    },
-        { "Audio*",       ApexIconMedia      },
-        { "Notepad*",     ApexIconEditor     },
-        { "Calc*",        ApexIconCalculator },
-        { "Paint*",       ApexIconPaint      },
-        { "Games*",       ApexIconGames      }
-    };
     BOOLEAN is_rel = ShellIsReleaseMode();
-    for (int i = 0; i < 8; ++i) {
-        LONG col = i / 4;
-        LONG row = i % 4;
-        LONG ix  = 22 + col * 92;
-        LONG iy  = 20 + row * 72;
-        EngDrawIcon24(ix + 18, iy, is_rel ? kShortcutsRel[i].icon : kShortcutsReg[i].icon);
-        EngDrawTextFont(ix, iy + 28, is_rel ? kShortcutsRel[i].label : kShortcutsReg[i].label, ApexFontUiRegular, th->TitleText);
+    if (!g_Ring3ShellActive) {
+        EngDrawApexLogo(sw - 64, 52, 1, th->WindowFrameBg, th->AccentColor);
+
+        /* Phase 14B: Desktop Shortcut Icons (FOSS Adwaita 24x24 ARGB + DejaVu Sans) */
+        static const struct { PCSTR label; APEX_ICON_ID icon; } kShortcutsReg[8] = {
+            { "My Computer",  ApexIconComputer   },
+            { "Explorer",     ApexIconFolder     },
+            { "Web Browser",  ApexIconBrowser    },
+            { "Media Player", ApexIconMedia      },
+            { "Notepad",      ApexIconEditor     },
+            { "Calculator",   ApexIconCalculator },
+            { "Paint",        ApexIconPaint      },
+            { "Games",        ApexIconGames      }
+        };
+        static const struct { PCSTR label; APEX_ICON_ID icon; } kShortcutsRel[8] = {
+            { "Settings",     ApexIconComputer   },
+            { "Explorer*",    ApexIconFolder     },
+            { "Viewer*",      ApexIconBrowser    },
+            { "Audio*",       ApexIconMedia      },
+            { "Notepad*",     ApexIconEditor     },
+            { "Calc*",        ApexIconCalculator },
+            { "Paint*",       ApexIconPaint      },
+            { "Games*",       ApexIconGames      }
+        };
+        for (int i = 0; i < 8; ++i) {
+            LONG col = i / 4;
+            LONG row = i % 4;
+            LONG ix  = 22 + col * 92;
+            LONG iy  = 20 + row * 72;
+            EngDrawIcon24(ix + 18, iy, is_rel ? kShortcutsRel[i].icon : kShortcutsReg[i].icon);
+            EngDrawTextFont(ix, iy + 28, is_rel ? kShortcutsRel[i].label : kShortcutsReg[i].label, ApexFontUiRegular, th->TitleText);
+        }
     }
 
-    /* 2. Sort & Render Windows with Drop Shadows and Gradient Title Bars */
+    /* 2. Sort & Render Visible Windows */
     ULONG order[MAX_WINDOWS];
     ULONG count = 0;
     for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
-        if (g_Windows[i].InUse) order[count++] = i;
+        if (g_Windows[i].InUse && g_Windows[i].Visible) order[count++] = i;
     }
     for (ULONG a = 0; a < count; ++a) {
         for (ULONG b = a + 1; b < count; ++b) {
@@ -644,6 +725,11 @@ void Win32kCompositeDesktop(void) {
     for (ULONG k = 0; k < count; ++k) {
         WND_OBJECT *w  = &g_Windows[order[k]];
         BOOLEAN active = (w->Handle == g_ActiveHwnd);
+
+        if (wnd_is_frameless(w)) {
+            EngFillRect(w->X, w->Y, w->W, w->H, th->ClientBg);
+            continue;
+        }
 
 #ifdef __x86_64__
         if (ParagonDecoHasAtlas()) {
@@ -691,61 +777,65 @@ void Win32kCompositeDesktop(void) {
         }
     }
 
-    /* 3. Branded Taskbar with Accent Top Line, Start Button & Active Theme Badge */
-    LONG ty = sh - 30;
-    EngFillRect(0, ty, sw, 30, th->TaskbarBg);
-    EngFillGradientH(0, ty, sw, 2, th->TitleActiveLeft, th->AccentColor);
+    /* 3. Branded Legacy Taskbar (suppressed when Ring 3 shell is active) */
+    if (!g_Ring3ShellActive) {
+        LONG ty = sh - 30;
+        EngFillRect(0, ty, sw, 30, th->TaskbarBg);
+        EngFillGradientH(0, ty, sw, 2, th->TitleActiveLeft, th->AccentColor);
 
-    EngFillGradientH(4, ty + 5, 76, 20, th->TitleActiveLeft, th->TitleActiveRight);
-    EngDrawRect(4, ty + 5, 76, 20, th->AccentColor);
-    EngDrawIcon16(8, ty + 7, ApexIconComputer);
-    EngDrawTextFont(28, ty + 8, "APEX", ApexFontUiBold, th->TitleText);
+        EngFillGradientH(4, ty + 5, 76, 20, th->TitleActiveLeft, th->TitleActiveRight);
+        EngDrawRect(4, ty + 5, 76, 20, th->AccentColor);
+        EngDrawIcon16(8, ty + 7, ApexIconComputer);
+        EngDrawTextFont(28, ty + 8, "APEX", ApexFontUiBold, th->TitleText);
 
-    LONG tab_limit = is_rel ? (sw - 174) : (sw - 160);
-    LONG tab_x = 88;
-    for (ULONG i = 0; i < MAX_WINDOWS && tab_x + 120 < tab_limit; ++i) {
-        if (!g_Windows[i].InUse) continue;
-        BOOLEAN act = (g_Windows[i].Handle == g_ActiveHwnd);
-        EngFillRect(tab_x, ty + 5, 120, 20, act ? th->ClientBg : th->ButtonBg);
-        EngDrawRect(tab_x, ty + 5, 120, 20, act ? th->AccentColor : th->WindowBorderDark);
-        char short_t[15];
-        str_copy(short_t, g_Windows[i].Title, sizeof(short_t));
-        EngDrawText(tab_x + 6, ty + 11, short_t, act ? th->ClientText : th->ButtonText, 0);
-        tab_x += 126;
-    }
-
-    if (is_rel) {
-        /* Release mode taskbar: compact version badge + clickable HH:MM UTC clock chip */
-        EngDrawRect(sw - 170, ty + 5, 104, 20, th->WindowBorderLight);
-        EngDrawText(sw - 162, ty + 11, "APEX v" APEX_VERSION_STRING, th->TaskbarText, 0);
-
-        APEX_RTC_TIME rtc;
-        HalReadRtcTime(&rtc);
-        char clk[6];
-        if (rtc.Valid) {
-            clk[0] = (char)('0' + (rtc.Hour / 10U));
-            clk[1] = (char)('0' + (rtc.Hour % 10U));
-            clk[2] = ':';
-            clk[3] = (char)('0' + (rtc.Minute / 10U));
-            clk[4] = (char)('0' + (rtc.Minute % 10U));
-        } else {
-            clk[0] = '-'; clk[1] = '-'; clk[2] = ':'; clk[3] = '-'; clk[4] = '-';
+        LONG tab_limit = is_rel ? (sw - 174) : (sw - 160);
+        LONG tab_x = 88;
+        for (ULONG i = 0; i < MAX_WINDOWS && tab_x + 120 < tab_limit; ++i) {
+            if (!g_Windows[i].InUse || !g_Windows[i].Visible) continue;
+            if ((g_Windows[i].ExStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) != 0U) continue;
+            if (g_Windows[i].W <= 2 && g_Windows[i].H <= 2) continue;
+            BOOLEAN act = (g_Windows[i].Handle == g_ActiveHwnd);
+            EngFillRect(tab_x, ty + 5, 120, 20, act ? th->ClientBg : th->ButtonBg);
+            EngDrawRect(tab_x, ty + 5, 120, 20, act ? th->AccentColor : th->WindowBorderDark);
+            char short_t[15];
+            str_copy(short_t, g_Windows[i].Title, sizeof(short_t));
+            EngDrawText(tab_x + 6, ty + 11, short_t, act ? th->ClientText : th->ButtonText, 0);
+            tab_x += 126;
         }
-        clk[5] = '\0';
-        EngFillRect(sw - 62, ty + 5, 56, 20, th->ButtonBg);
-        EngDrawRect(sw - 62, ty + 5, 56, 20, th->AccentColor);
-        EngDrawText(sw - 50, ty + 11, clk, th->ButtonText, 0);
-    } else {
-        /* Regression mode taskbar kept pixel-identical for M20-M28 screenshot baselines */
-        EngDrawRect(sw - 150, ty + 5, 144, 20, th->WindowBorderLight);
-        EngDrawText(sw - 142, ty + 11, th->Name, th->TaskbarText, 0);
-    }
 
-    if (g_StartMenuOpen) {
-        draw_start_menu(ty, th);
-    }
-    if (g_CtxMenuOpen) {
-        draw_context_menu(th);
+        if (is_rel) {
+            /* Release mode taskbar: compact version badge + clickable HH:MM UTC clock chip */
+            EngDrawRect(sw - 170, ty + 5, 104, 20, th->WindowBorderLight);
+            EngDrawText(sw - 162, ty + 11, "APEX v" APEX_VERSION_STRING, th->TaskbarText, 0);
+
+            APEX_RTC_TIME rtc;
+            HalReadRtcTime(&rtc);
+            char clk[6];
+            if (rtc.Valid) {
+                clk[0] = (char)('0' + (rtc.Hour / 10U));
+                clk[1] = (char)('0' + (rtc.Hour % 10U));
+                clk[2] = ':';
+                clk[3] = (char)('0' + (rtc.Minute / 10U));
+                clk[4] = (char)('0' + (rtc.Minute % 10U));
+            } else {
+                clk[0] = '-'; clk[1] = '-'; clk[2] = ':'; clk[3] = '-'; clk[4] = '-';
+            }
+            clk[5] = '\0';
+            EngFillRect(sw - 62, ty + 5, 56, 20, th->ButtonBg);
+            EngDrawRect(sw - 62, ty + 5, 56, 20, th->AccentColor);
+            EngDrawText(sw - 50, ty + 11, clk, th->ButtonText, 0);
+        } else {
+            /* Regression mode taskbar kept pixel-identical for M20-M28 screenshot baselines */
+            EngDrawRect(sw - 150, ty + 5, 144, 20, th->WindowBorderLight);
+            EngDrawText(sw - 142, ty + 11, th->Name, th->TaskbarText, 0);
+        }
+
+        if (g_StartMenuOpen) {
+            draw_start_menu(ty, th);
+        }
+        if (g_CtxMenuOpen) {
+            draw_context_menu(th);
+        }
     }
 
     PINPUT_STATE in = Ps2GetInputState();
@@ -793,10 +883,16 @@ ULONG Win32kGetActiveWindowCount(void) {
 BOOLEAN Win32kGetWindowClientRect(HWND hwnd, LONG *out_x, LONG *out_y, LONG *out_w, LONG *out_h) {
     for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
         if (g_Windows[i].InUse && g_Windows[i].Handle == hwnd) {
-            LONG cx = g_Windows[i].X + 6;
-            LONG cy = g_Windows[i].Y + 27;
-            LONG cw = g_Windows[i].W - 12;
-            LONG ch = g_Windows[i].H - 33;
+            LONG cx = g_Windows[i].X;
+            LONG cy = g_Windows[i].Y;
+            LONG cw = g_Windows[i].W;
+            LONG ch = g_Windows[i].H;
+            if (!wnd_is_frameless(&g_Windows[i])) {
+                cx += 6;
+                cy += 27;
+                cw -= 12;
+                ch -= 33;
+            }
             if (cw < 0) cw = 0;
             if (ch < 0) ch = 0;
             if (out_x) *out_x = cx;

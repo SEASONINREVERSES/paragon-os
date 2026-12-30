@@ -28,7 +28,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -83,7 +85,7 @@ def run_backend(
         sess1.wait_for("apex64-krnl>", timeout=30.0)
 
         # 2. PARAGONSHELL.EXE — 10 plugins, apps.json, 4 presets, Alt+Tab, Win+D
-        sess1.send_line(r"run-pe \QUAL\PRGNSHL.EXE")
+        sess1.send_line(r"run-pe \QUAL\PRGNSHL.EXE --ci-esc-exit")
         if not m72q.wait_for_marker(sess1, "[PARAGONSHELL] READY ", 90.0):
             raise TimeoutError(f"[{mode}] PARAGONSHELL.EXE did not reach READY")
         time.sleep(0.5)
@@ -156,7 +158,7 @@ def run_backend(
         m72q.boot_to_debug_shell(sess2, mode)
 
         # 2a. Forced 0xC0000005 once -> [DBG_CRASH] -> automatic respawn -> clean exit (no respawn)
-        sess2.send_line(r"winlogon --shell \QUAL\PRGNSHL.EXE --crash-once C:/QUAL/M73CRASH.FLG")
+        sess2.send_line(r"winlogon --shell \QUAL\PRGNSHL.EXE --crash-once C:/QUAL/M73CRASH.FLG --ci-esc-exit")
         if not m72q.wait_for_marker(sess2, "[WINLOGON] SHELL_CRASH_RESPAWN", 90.0):
             raise TimeoutError(f"[{mode}] WINLOGON.EXE SHELL_CRASH_RESPAWN not seen")
         if not m72q.wait_for_marker(sess2, "[PARAGONSHELL] CRASH_RESPAWN_RECOVERED=1", 90.0):
@@ -198,6 +200,71 @@ def run_backend(
     finally:
         sess2.close()
 
+    # ---- Boot 3 (WO-M74.3): Live-Boot PARAGONSHELL.EXE Routing, Frameless Viewport & PS/2 Mouse Gate ----
+    live_disk = out_dir / f"m74_3_live_{mode}.img"
+    shutil.copy2(disk_path, live_disk)
+    # Populate \APEX\ from staged \QUAL\ so live-boot (no OobeComplete, no --shell) launches PARAGONSHELL.EXE
+    m_env = os.environ.copy()
+    m_env["MTOOLS_SKIP_CHECK"] = "1"
+    for sub in ["QT5", "PLUGINS", "CONFIG"]:
+        subprocess.run(["mmd", "-D", "s", "-i", str(live_disk), f"::/APEX/{sub}"], env=m_env, capture_output=True)
+    subprocess.run(["mcopy", "-o", "-s", "-i", str(live_disk), "::/QUAL/*", "::/APEX/"], env=m_env, check=True)
+    subprocess.run(["mcopy", "-o", "-i", str(live_disk), "::/QUAL/PRGNSHL.EXE", "::/APEX/PARAGONSHELL.EXE"], env=m_env, check=True)
+
+    boot3_log_path = out_dir / f"m74_3_{mode}_live_boot_serial.log"
+    sess3 = m46.CustomQemuSession(qemu_bin, cmd_extra, str(live_disk), str(boot3_log_path), timeout, f"m74_3_{mode}_live")
+    try:
+        sess3.start()
+        assert sess3.qmp is not None
+        if not m72q.wait_for_marker(sess3, "[RELEASE64] LIVE_BOOT_SHELL=\APEX\PARAGONSHELL.EXE", 90.0):
+            raise TimeoutError(f"[{mode}] WO-M74.3 live boot did not route to PARAGONSHELL.EXE")
+        if not m72q.wait_for_marker(sess3, "[PARAGONSHELL] READY STYLE=breeze", 90.0):
+            raise TimeoutError(f"[{mode}] WO-M74.3 live-boot PARAGONSHELL.EXE did not reach READY")
+        exp_screen = "SCREEN=800x600 WORKAREA=0,0,800,556" if mode == "bga" else "SCREEN=1024x768 WORKAREA=0,0,1024,724"
+        if exp_screen not in sess3.full_log():
+            raise RuntimeError(f"[{mode}] WO-M74.3 viewport mismatch: expected '{exp_screen}'")
+
+        # Verify bare Esc does NOT terminate live-boot PARAGONSHELL.EXE
+        time.sleep(0.4)
+        sess3.qmp.tap_key("esc")
+        time.sleep(1.0)
+        if "[PARAGONSHELL] CLEAN_EXIT=0" in sess3.full_log():
+            raise RuntimeError(f"[{mode}] WO-M74.3 bare Esc unexpectedly terminated PARAGONSHELL.EXE!")
+
+        # Move PS/2 mouse via QMP and left-click inside viewport; verify WM_MOUSEMOVE + WM_LBUTTONDOWN + GetCursorPos
+        sess3.qmp.execute("input-send-event", {"events": [
+            {"type": "rel", "data": {"axis": "x", "value": 40}},
+            {"type": "rel", "data": {"axis": "y", "value": 25}},
+        ]})
+        time.sleep(0.25)
+        sess3.qmp.execute("input-send-event", {"events": [
+            {"type": "btn", "data": {"down": True, "button": "left"}},
+        ]})
+        time.sleep(0.1)
+        sess3.qmp.execute("input-send-event", {"events": [
+            {"type": "btn", "data": {"down": False, "button": "left"}},
+        ]})
+        if not m72q.wait_for_marker(sess3, "[PARAGONSHELL] MOUSE_MOVE=1 CURSOR=", 20.0):
+            raise TimeoutError(f"[{mode}] WO-M74.3 MOUSE_MOVE=1 not received by PARAGONSHELL.EXE")
+        if not m72q.wait_for_marker(sess3, "[PARAGONSHELL] MOUSE_CLICK=1 CURSOR=", 20.0):
+            raise TimeoutError(f"[{mode}] WO-M74.3 MOUSE_CLICK=1 not received by PARAGONSHELL.EXE")
+
+        time.sleep(0.3)
+        sess3.qmp.screendump(str(out_dir / f"m74_3_{mode}_live_desktop.ppm"))
+
+        # Clean exit via Alt+F4 (WM_CLOSE)
+        sess3.qmp.execute("send-key", {"keys": [
+            {"type": "qcode", "data": "alt"},
+            {"type": "qcode", "data": "f4"},
+        ]})
+        if not m72q.wait_for_marker(sess3, "[PARAGONSHELL] CLEAN_EXIT=0", 30.0):
+            raise TimeoutError(f"[{mode}] WO-M74.3 Alt+F4 CLEAN_EXIT=0 not seen")
+        if not m72q.wait_for_marker(sess3, "[WINLOGON] SHELL_CLEAN_EXIT_STOP", 30.0):
+            raise TimeoutError(f"[{mode}] WO-M74.3 WINLOGON SHELL_CLEAN_EXIT_STOP not seen")
+    finally:
+        sess3.close()
+        live_disk.unlink(missing_ok=True)
+
     fsck_post = wo6.run_fsck_fat(disk_path)
     leaks_clean = (
         (wo6_stats["post_pool_live"] - wo6_stats["pre_pool_live"]) == 0
@@ -226,6 +293,7 @@ def run_backend(
         "wo6_intentional_exit_no_respawn": True,
         "wo6_3x_crash_cmd_fallback_verified": True,
         "klog_boot_after_fallback": True,
+        "wo_m74_3_live_boot_and_mouse_verified": True,
         "leaks_clean": True,
         "wo6_stats": wo6_stats,
         "fsck_post": fsck_post,

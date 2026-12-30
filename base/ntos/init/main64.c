@@ -3075,6 +3075,7 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
         ShellSetReleaseMode(TRUE);
         ULONG rtype = 0U, rlen = 4U, oobe_val = 0U;
         BOOLEAN has_oobe = NT_SUCCESS(CmQueryValue("SYSTEM\\Setup", "OobeComplete", &rtype, &oobe_val, &rlen));
+        BOOLEAN legacy_shell = cmdline_has_token(g_BootCmdline64, "apex_legacy_shell=1");
         if (has_oobe) {
             if (disk_ok) {
                 NTSTATUS fl_st = KlogFlushBootLogToDisk();
@@ -3091,12 +3092,42 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
                 (void)Ps64RunNativePeImageEx(wbuf, wsz, "WINLOGON.EXE", "WINLOGON.EXE", &wex);
                 ExFreePoolWithTag(wbuf, FAT_POOL_TAG);
             }
-        } else if (VideoGetModeInfo()->HardwareBacked) {
-            Win32kShowSplashScreen();
-            Win32kCompositeDesktop();
-            ShellRunInteractiveDesktop();
-            if (!ShellGetLastExitClean()) {
-                g_BootAllTestsPass64 = FALSE;
+        } else {
+            BOOLEAN launched_live_shell = FALSE;
+            if (!legacy_shell) {
+                ULONG ps_attr = 0U, ps_sz = 0U;
+                BOOLEAN has_paragonshell = NT_SUCCESS(Fat32GetAttributes("\\APEX\\PARAGONSHELL.EXE", &ps_attr, &ps_sz)) && ps_sz > 0U;
+                if (has_paragonshell) {
+                    uint8_t *wbuf = NULL;
+                    SIZE_T wsz = 0U;
+                    if (NT_SUCCESS(Fat32ReadWholeFile("\\APEX\\WINLOGON.EXE", &wbuf, &wsz)) && wbuf && wsz > 0U) {
+                        if (disk_ok) {
+                            NTSTATUS fl_st = KlogFlushBootLogToDisk();
+                            Hal64Puts("[KLOG64] NTBTLOG_FLUSH ok=");
+                            Hal64Puts(NT_SUCCESS(fl_st) ? "1\n" : "0\n");
+                        }
+                        if (VideoGetModeInfo()->HardwareBacked) {
+                            Win32kShowSplashScreen();
+                        }
+                        Hal64Puts("[RELEASE64] LIVE_BOOT_SHELL=\\APEX\\PARAGONSHELL.EXE\n");
+                        NTSTATUS wex = STATUS_UNSUCCESSFUL;
+                        (void)Ps64RunNativePeImageEx(wbuf, wsz, "WINLOGON.EXE",
+                                                     "WINLOGON.EXE --shell \\APEX\\PARAGONSHELL.EXE", &wex);
+                        ExFreePoolWithTag(wbuf, FAT_POOL_TAG);
+                        launched_live_shell = TRUE;
+                    }
+                }
+                if (!launched_live_shell) {
+                    Hal64Puts("[RELEASE64] NO_PARAGONSHELL_ON_C: reboot and press 'i' at GRUB to run Graphical Installer, or attach disk-template.img\n");
+                }
+            }
+            if (!launched_live_shell && VideoGetModeInfo()->HardwareBacked) {
+                Win32kShowSplashScreen();
+                Win32kCompositeDesktop();
+                ShellRunInteractiveDesktop();
+                if (!ShellGetLastExitClean()) {
+                    g_BootAllTestsPass64 = FALSE;
+                }
             }
         }
         Hal64Puts("[RELEASE64] SERIAL_FALLBACK_READY\n");

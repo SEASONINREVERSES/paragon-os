@@ -373,6 +373,7 @@ typedef struct _APEX64_CREATE_PROC_OUT {
 #define SYSCALL64_GDI_BITBLT             0x1019U
 #define SYSCALL64_GDI_CLIP_OP            0x101AU
 #define SYSCALL64_GDI_TEXT_EXTENT        0x101BU
+#define SYSCALL64_USER_SET_WND_POS       0x101CU
 
 /* Milestone 53: Live Networking & CSPRNG Syscall Table (0x2000..0x200A) */
 #define SYSCALL64_NET_SOCKET             0x2000U

@@ -245,10 +245,10 @@ terminal_input console serial
 terminal_output console serial
 insmod all_video
 
-set timeout=3
+set timeout=5
 set default=0
 
-menuentry "Paragon OS v__APEX_VERSION__ (Start Live / Installed System)" --hotkey=r {
+menuentry "Paragon OS v__APEX_VERSION__ (Boot Pre-Built / Installed Disk)" --hotkey=r {
     if [ "$grub_platform" = "efi" ]; then
         set gfxpayload=800x600x32
         multiboot2 /boot/apex_krnl64.elf apex_mode=release
@@ -258,7 +258,7 @@ menuentry "Paragon OS v__APEX_VERSION__ (Start Live / Installed System)" --hotke
     boot
 }
 
-menuentry "Install Paragon OS v__APEX_VERSION__ (Graphical Installer)" --hotkey=i {
+menuentry "Install Paragon OS v__APEX_VERSION__ to Blank Disk (Graphical Installer)" --hotkey=i {
     if [ "$grub_platform" = "efi" ]; then
         set gfxpayload=800x600x32
         multiboot2 /boot/apex_krnl64.elf apex_mode=install apex_gui=1
@@ -309,7 +309,7 @@ ISO_PATH="${SCRIPT_DIR}/apex-os-v__APEX_VERSION__-amd64.iso"
 TEMPLATE_DISK="${SCRIPT_DIR}/apex-os-v__APEX_VERSION__-disk-template.img"
 WORK_DISK="${SCRIPT_DIR}/apex-os-work.img"
 QEMU_BIN="${APEX_QEMU_BIN:-qemu-system-x86_64}"
-MEMORY="256M"
+MEMORY="512M"
 DISPLAY_MODE="default"
 HEADLESS=0
 DIAG_HINT=0
@@ -332,7 +332,7 @@ Options:
   --work-disk PATH     Writable working disk path (default: <bundle>/apex-os-work.img)
   --iso PATH           Override boot ISO path
   --template PATH      Override pristine disk template path (read-only source)
-  --memory SIZE        Guest RAM size (default: 256M)
+  --memory SIZE        Guest RAM size (default: 512M)
   --display MODE       QEMU display backend (default, gtk, sdl, none)
   --headless           Boot without graphical display (-display none -vga none)
   --diag               Hint for Diagnostic Serial Shell (press 'd' at GRUB menu)
@@ -381,7 +381,7 @@ while [ "$#" -gt 0 ]; do
             [ "$#" -ge 2 ] || { echo "[APEX ERROR] --template requires a path" >&2; exit 2; }
             TEMPLATE_DISK="$2"; shift 2 ;;
         --memory)
-            [ "$#" -ge 2 ] || { echo "[APEX ERROR] --memory requires a value (e.g. 256M)" >&2; exit 2; }
+            [ "$#" -ge 2 ] || { echo "[APEX ERROR] --memory requires a value (e.g. 512M)" >&2; exit 2; }
             MEMORY="$2"; shift 2 ;;
         --display)
             [ "$#" -ge 2 ] || { echo "[APEX ERROR] --display requires a backend" >&2; exit 2; }
@@ -549,7 +549,7 @@ if "%SCRIPT_DIR:~-1%"=="\\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
 set "ISO_PATH=%SCRIPT_DIR%\\apex-os-v__APEX_VERSION__-amd64.iso"
 set "TEMPLATE_DISK=%SCRIPT_DIR%\\apex-os-v__APEX_VERSION__-disk-template.img"
 set "WORK_DISK=%SCRIPT_DIR%\\apex-os-work.img"
-set "MEMORY=256M"
+set "MEMORY=512M"
 set "QEMU_BIN=qemu-system-x86_64"
 set "RESET_DISK=0"
 set "FORCE_RESET=0"
@@ -579,7 +579,7 @@ echo [APEX ERROR] Unknown option: %~1
 exit /b 2
 
 :show_help
-echo Usage: launch-apex-os.bat [--work-disk PATH] [--memory 256M] [--qemu PATH] [--reset-disk --force]
+echo Usage: launch-apex-os.bat [--work-disk PATH] [--memory 512M] [--qemu PATH] [--reset-disk --force]
 echo Note: Windows launcher is provided for convenience (untested on Windows host in CI).
 exit /b 0
 
@@ -1722,14 +1722,14 @@ def build_bundle(
             "hypervisor": "QEMU (qemu-system-x86_64)",
             "machine": "pc",
             "cpu": "qemu64",
-            "memory": "256M",
+            "memory": "512M",
             "video": "std (BGA 800x600x32 linear framebuffer)",
             "storage_disk": f"IDE index=0 raw {effective_disk_mib} MiB MBR+FAT32 (writable copy of pristine template)",
             "storage_cdrom": "IDE index=2 read-only Multiboot v1 GRUB2 ISO",
             "serial": "COM1 115200 8N1",
             "grub_boot_entries": [
-                {"index": 0, "hotkey": "r", "cmdline": "apex_mode=release", "default": True,  "description": "Start Live / Installed System (BIOS Multiboot1 + UEFI Multiboot2)"},
-                {"index": 1, "hotkey": "i", "cmdline": "apex_mode=install", "default": False, "description": "Install Paragon OS (Graphical Installer from D:\\INSTALL\\PARAGON.PKG)"},
+                {"index": 0, "hotkey": "r", "cmdline": "apex_mode=release", "default": True,  "description": "Boot Pre-Built / Installed Disk (BIOS Multiboot1 + UEFI Multiboot2)"},
+                {"index": 1, "hotkey": "i", "cmdline": "apex_mode=install", "default": False, "description": "Install Paragon OS to Blank Disk (Graphical Installer from D:\\INSTALL\\PARAGON.PKG)"},
                 {"index": 2, "hotkey": "d", "cmdline": "apex_mode=diag",    "default": False, "description": "Non-destructive diagnostic serial shell"},
             ],
         },
