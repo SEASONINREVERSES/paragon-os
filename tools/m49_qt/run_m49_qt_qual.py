@@ -41,7 +41,7 @@ import run_m46_qual as m46  # type: ignore
 
 PART_START_LBA = 2048
 PART_OFFSET = PART_START_LBA * 512
-DISK_SIZE_MIB = 64
+DISK_SIZE_MIB = 256
 
 
 def sha256_file(path: Path) -> str:

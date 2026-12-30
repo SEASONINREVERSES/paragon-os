@@ -209,9 +209,13 @@ def run_installed_boot(
             if screendump_after_step is not None and idx == screendump_after_step:
                 m68_3.qmp_screendump(sock, out_dir / f"{tag}.ppm")
             if send_line:
-                assert proc.stdin is not None
-                proc.stdin.write((send_line + "\n").encode("utf-8"))
-                proc.stdin.flush()
+                if send_line.startswith("@QMP:"):
+                    time.sleep(0.35)
+                    m68_3.qmp_send_key(sock, send_line[5:])
+                else:
+                    assert proc.stdin is not None
+                    proc.stdin.write((send_line + "\n").encode("utf-8"))
+                    proc.stdin.flush()
         time.sleep(0.5)
         proc.terminate()
         try:
@@ -323,6 +327,7 @@ def main() -> int:
     ap.add_argument("--iso", default="", help="Path to exact immutable RC ISO (builds local hybrid ISO if omitted)")
     ap.add_argument("--out-dir", default="build/amd64/m68-4-e2e", help="Output directory for logs, report, and screenshots")
     ap.add_argument("--timeout", type=float, default=120.0, help="Per-install timeout in seconds")
+    ap.add_argument("--expect-paragonshell", action="store_true", help="WO-M74.1 fail-closed exact-ISO check: prove installed disk boots directly into PARAGONSHELL.EXE + Breeze + 10 widgets + PARAGONSET + PRGNMON with zero side-loading")
     ap.add_argument("--self-test", action="store_true", help="Run offline self-test")
     args = ap.parse_args()
 
@@ -358,7 +363,7 @@ def main() -> int:
         # =====================================================================
         print("\n=== Matrix A: Legacy BIOS (pc, IDE ATA/ATAPI) 3-VM E2E ===", flush=True)
         disk_bios = work / "bios_ata.img"
-        m68_2.create_blank_disk(disk_bios, 256)
+        m68_2.create_blank_disk(disk_bios, 512 if args.expect_paragonshell else 256)
         sha_blank = m68_2.sha256_file(disk_bios)
 
         bios_inst_args = [
@@ -390,61 +395,133 @@ def main() -> int:
             "-drive", f"file={disk_bios},format=raw,if=ide,index=0,media=disk",
             "-boot", "order=c",
         ]
-        log_a2 = run_installed_boot(
-            bios_boot_args,
-            [
-                ("[WINLOGON] SESSION_HANDOFF_OK", ""),
-                ("apex64-krnl>", "winlogon --host=PARAGON-BIOS --user=PARAGON --res=1024x768 --tz=UTC-8 --theme=BreezeDark --layout=top-bar-dock"),
-                ("[WINLOGON] SESSION_HANDOFF_OK", ""),
-                ("apex64-krnl>", "shutdown"),
-            ],
-            work, out_dir, "m68_4_bios_vm2_oobe",
-            screendump_after_step=2,
-        )
-        (out_dir / "matrix_a_vm2_oobe.log").write_text(log_a2, encoding="utf-8")
-        errs = check_markers(
-            log_a2,
-            [
-                "[CM64] Setup OobeComplete=0",
-                "[WINLOGON] OobeComplete=0 -> launching \\APEX\\OOBE.EXE",
-                f"[OOBE] STEP=1_WELCOME version={version}",
-                "[OOBE] STEP=3B_DESKTOP_STYLE theme=BreezeDark layout=top-bar-dock panels_json=1",
-                "[OOBE] STEP=4_NETWORK_FINISH net=online",
-                "[OOBE] COMPLETE user=PARAGON host=PARAGON-BIOS res=1024x768 net=online",
-                "[PARAGONDESK] READY workarea=1024x728 boot_ok=1 res=1024x768 user=PARAGON host=PARAGON-BIOS",
-            ],
-            "Matrix A VM2",
-        )
-        if errs:
-            raise RuntimeError("; ".join(errs))
-        print("  [PASS] A2 (VM2, ISO detached): Online OOBE -> SYSTEM.HIV flush -> PRGNDESK READY", flush=True)
+        if args.expect_paragonshell:
+            log_a2 = run_installed_boot(
+                bios_boot_args,
+                [
+                    ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:esc"),
+                    ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                    ("apex64-krnl>", r"run-pe \APEX\PARAGONSET.EXE"),
+                    ("[PARAGONSET] READY TABS=6", "@QMP:esc"),
+                    ("[PARAGONSET] CLEAN_EXIT=0", ""),
+                    ("apex64-krnl>", r"run-pe \APEX\PRGNMON.EXE"),
+                    ("[PRGNMON] READY RECORDS=", "@QMP:esc"),
+                    ("[PRGNMON] CLEAN_EXIT=0", ""),
+                    ("apex64-krnl>", "shutdown"),
+                ],
+                work, out_dir, "m68_4_bios_vm2_oobe",
+                screendump_after_step=0,
+                timeout=max(120.0, args.timeout),
+            )
+            (out_dir / "matrix_a_vm2_oobe.log").write_text(log_a2, encoding="utf-8")
+            errs = check_markers(
+                log_a2,
+                [
+                    "[CM64] Setup OobeComplete=0",
+                    "[WINLOGON] OobeComplete=0 -> launching \\APEX\\OOBE.EXE",
+                    f"[OOBE] STEP=1_WELCOME version={version}",
+                    "[OOBE] STEP=4_NETWORK_FINISH net=online",
+                    "[OOBE] COMPLETE ",
+                    "[PARAGONSHELL] READY STYLE=breeze",
+                    "PLUGINS=10 SKIPPED_BAD=0",
+                    "[PARAGONSET] READY TABS=6",
+                    "[PARAGONSET] CLEAN_EXIT=0",
+                    "[PRGNMON] READY RECORDS=",
+                    "[PRGNMON] CLEAN_EXIT=0",
+                ],
+                "Matrix A VM2 (Exact-ISO PARAGONSHELL)",
+            )
+            if errs:
+                raise RuntimeError("; ".join(errs))
+            if "[WINLOGON] PARAGONSHELL_ABSENT" in log_a2:
+                raise RuntimeError("Matrix A VM2: WINLOGON fell back to PRGNDESK instead of booting PARAGONSHELL.EXE!")
+            print("  [PASS] A2 (VM2, ISO detached, zero side-loading): Online OOBE -> PARAGONSHELL (Breeze, 10 widgets) + PARAGONSET + PRGNMON", flush=True)
 
-        log_a3 = run_installed_boot(
-            bios_boot_args,
-            [
-                ("[WINLOGON] SESSION_HANDOFF_OK", ""),
-                ("apex64-krnl>", "klog"),
-                ("[INFO][BOOT64]", ""),
-                ("apex64-krnl>", "klog-flush"),
-                ("[KLOG64] NTBTLOG_FLUSH ok=1", ""),
-                ("apex64-krnl>", "shutdown"),
-            ],
-            work, out_dir, "m68_4_bios_vm3_reboot",
-        )
-        (out_dir / "matrix_a_vm3_reboot.log").write_text(log_a3, encoding="utf-8")
-        errs = check_markers(
-            log_a3,
-            [
-                "[CM64] Setup OobeComplete=1",
-                "[WINLOGON] OOBE_SKIPPED OobeComplete=1",
-                "[PARAGONDESK] READY workarea=1024x728 boot_ok=1 res=1024x768 user=PARAGON host=PARAGON-BIOS",
-                "[INFO][BOOT64]",
-                "[KLOG64] NTBTLOG_FLUSH ok=1",
-            ],
-            "Matrix A VM3",
-        )
-        if errs:
-            raise RuntimeError("; ".join(errs))
+            log_a3 = run_installed_boot(
+                bios_boot_args,
+                [
+                    ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:esc"),
+                    ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                    ("apex64-krnl>", "klog"),
+                    ("[INFO][BOOT64]", ""),
+                    ("apex64-krnl>", "klog-flush"),
+                    ("[KLOG64] NTBTLOG_FLUSH ok=1", ""),
+                    ("apex64-krnl>", "shutdown"),
+                ],
+                work, out_dir, "m68_4_bios_vm3_reboot",
+                timeout=max(120.0, args.timeout),
+            )
+            (out_dir / "matrix_a_vm3_reboot.log").write_text(log_a3, encoding="utf-8")
+            errs = check_markers(
+                log_a3,
+                [
+                    "[CM64] Setup OobeComplete=1",
+                    "[WINLOGON] OOBE_SKIPPED OobeComplete=1",
+                    "[PARAGONSHELL] READY STYLE=breeze",
+                    "PLUGINS=10 SKIPPED_BAD=0",
+                    "[INFO][BOOT64]",
+                    "[KLOG64] NTBTLOG_FLUSH ok=1",
+                ],
+                "Matrix A VM3 (Exact-ISO PARAGONSHELL)",
+            )
+            if errs:
+                raise RuntimeError("; ".join(errs))
+        else:
+            log_a2 = run_installed_boot(
+                bios_boot_args,
+                [
+                    ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                    ("apex64-krnl>", "winlogon --host=PARAGON-BIOS --user=PARAGON --res=1024x768 --tz=UTC-8 --theme=BreezeDark --layout=top-bar-dock"),
+                    ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                    ("apex64-krnl>", "shutdown"),
+                ],
+                work, out_dir, "m68_4_bios_vm2_oobe",
+                screendump_after_step=2,
+            )
+            (out_dir / "matrix_a_vm2_oobe.log").write_text(log_a2, encoding="utf-8")
+            errs = check_markers(
+                log_a2,
+                [
+                    "[CM64] Setup OobeComplete=0",
+                    "[WINLOGON] OobeComplete=0 -> launching \\APEX\\OOBE.EXE",
+                    f"[OOBE] STEP=1_WELCOME version={version}",
+                    "[OOBE] STEP=3B_DESKTOP_STYLE theme=BreezeDark layout=top-bar-dock panels_json=1",
+                    "[OOBE] STEP=4_NETWORK_FINISH net=online",
+                    "[OOBE] COMPLETE user=PARAGON host=PARAGON-BIOS res=1024x768 net=online",
+                    "[PARAGONDESK] READY workarea=1024x728 boot_ok=1 res=1024x768 user=PARAGON host=PARAGON-BIOS",
+                ],
+                "Matrix A VM2",
+            )
+            if errs:
+                raise RuntimeError("; ".join(errs))
+            print("  [PASS] A2 (VM2, ISO detached): Online OOBE -> SYSTEM.HIV flush -> PRGNDESK READY", flush=True)
+
+            log_a3 = run_installed_boot(
+                bios_boot_args,
+                [
+                    ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                    ("apex64-krnl>", "klog"),
+                    ("[INFO][BOOT64]", ""),
+                    ("apex64-krnl>", "klog-flush"),
+                    ("[KLOG64] NTBTLOG_FLUSH ok=1", ""),
+                    ("apex64-krnl>", "shutdown"),
+                ],
+                work, out_dir, "m68_4_bios_vm3_reboot",
+            )
+            (out_dir / "matrix_a_vm3_reboot.log").write_text(log_a3, encoding="utf-8")
+            errs = check_markers(
+                log_a3,
+                [
+                    "[CM64] Setup OobeComplete=1",
+                    "[WINLOGON] OOBE_SKIPPED OobeComplete=1",
+                    "[PARAGONDESK] READY workarea=1024x728 boot_ok=1 res=1024x768 user=PARAGON host=PARAGON-BIOS",
+                    "[INFO][BOOT64]",
+                    "[KLOG64] NTBTLOG_FLUSH ok=1",
+                ],
+                "Matrix A VM3",
+            )
+            if errs:
+                raise RuntimeError("; ".join(errs))
         ntbtlog_bytes = verify_ntbtlog_on_mbr_disk(disk_bios)
         print(f"  [PASS] A3 (VM3, ISO detached): Auto-logon + KLOG.EXE + NTBTLOG.TXT ({ntbtlog_bytes}B)", flush=True)
         report["matrices"]["bios_ide_3vm"] = {"status": "PASS", "ntbtlog_bytes": ntbtlog_bytes}
@@ -454,7 +531,7 @@ def main() -> int:
         # =====================================================================
         print("\n=== Matrix B: UEFI OVMF (q35, GOP, AHCI) 3-VM E2E + Verbose Boot ===", flush=True)
         disk_uefi = work / "uefi_ahci.img"
-        m68_2.create_blank_disk(disk_uefi, 256)
+        m68_2.create_blank_disk(disk_uefi, 512 if args.expect_paragonshell else 256)
         ovmf_vars = work / "ovmf_vars_ahci.fd"
         shutil.copy2(ovmf_vars_src, ovmf_vars)
 
@@ -490,57 +567,115 @@ def main() -> int:
             "-drive", f"file={disk_uefi},format=raw,if=none,id=hd0",
             "-device", "ide-hd,drive=hd0,bus=ahci0.0,bootindex=1",
         ]
-        log_b2 = run_installed_boot(
-            uefi_boot_args,
-            [
-                ("[WINLOGON] SESSION_HANDOFF_OK", ""),
-                ("apex64-krnl>", "winlogon --host=PARAGON-UEFI --user=UEFIUSER --res=800x600 --tz=UTC"),
-                ("[WINLOGON] SESSION_HANDOFF_OK", ""),
-                ("apex64-krnl>", "shutdown"),
-            ],
-            work, out_dir, "m68_4_uefi_vm2_oobe",
-        )
-        (out_dir / "matrix_b_vm2_oobe.log").write_text(log_b2, encoding="utf-8")
-        errs = check_markers(
-            log_b2,
-            [
-                "[CM64] Setup OobeComplete=0",
-                "[OOBE] STEP=4_NETWORK_FINISH net=offline",
-                "[OOBE] COMPLETE user=UEFIUSER host=PARAGON-UEFI res=800x600 net=offline",
-                "[PARAGONDESK] READY workarea=800x560 boot_ok=1 res=800x600 user=UEFIUSER host=PARAGON-UEFI",
-            ],
-            "Matrix B VM2",
-        )
-        if errs:
-            raise RuntimeError("; ".join(errs))
-        print("  [PASS] B2 (VM2, ISO detached, offline): Offline OOBE -> PRGNDESK READY", flush=True)
+        if args.expect_paragonshell:
+            log_b2 = run_installed_boot(
+                uefi_boot_args,
+                [
+                    ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:esc"),
+                    ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                    ("apex64-krnl>", "shutdown"),
+                ],
+                work, out_dir, "m68_4_uefi_vm2_oobe",
+                screendump_after_step=0,
+                timeout=max(120.0, args.timeout),
+            )
+            (out_dir / "matrix_b_vm2_oobe.log").write_text(log_b2, encoding="utf-8")
+            errs = check_markers(
+                log_b2,
+                [
+                    "[CM64] Setup OobeComplete=0",
+                    "[OOBE] STEP=4_NETWORK_FINISH net=offline",
+                    "[OOBE] COMPLETE ",
+                    "[PARAGONSHELL] READY STYLE=breeze",
+                    "PLUGINS=10 SKIPPED_BAD=0",
+                ],
+                "Matrix B VM2 (Exact-ISO PARAGONSHELL)",
+            )
+            if errs:
+                raise RuntimeError("; ".join(errs))
+            print("  [PASS] B2 (VM2, ISO detached, offline, zero side-loading): Offline OOBE -> PARAGONSHELL (Breeze, 10 widgets)", flush=True)
 
-        log_b3 = run_installed_boot(
-            uefi_boot_args,
-            [
-                ("[FBCON] VERBOSE_BOOT_ACTIVE", ""),
-                ("[WINLOGON] SESSION_HANDOFF_OK", ""),
-                ("apex64-krnl>", "shutdown"),
-            ],
-            work, out_dir, "m68_4_uefi_vm3_verbose_reboot",
-            grub_hotkey="s",
-            screendump_after_step=0,
-        )
-        (out_dir / "matrix_b_vm3_verbose_reboot.log").write_text(log_b3, encoding="utf-8")
-        errs = check_markers(
-            log_b3,
-            [
-                "[VIDEO64] backend=uefi-gop",
-                "[FBCON] VERBOSE_BOOT_ACTIVE",
-                "vram_readbacks=0",
-                "[CM64] Setup OobeComplete=1",
-                "[WINLOGON] OOBE_SKIPPED OobeComplete=1",
-                "[PARAGONDESK] READY workarea=800x560 boot_ok=1 res=800x600 user=UEFIUSER host=PARAGON-UEFI",
-            ],
-            "Matrix B VM3",
-        )
-        if errs:
-            raise RuntimeError("; ".join(errs))
+            log_b3 = run_installed_boot(
+                uefi_boot_args,
+                [
+                    ("[FBCON] VERBOSE_BOOT_ACTIVE", ""),
+                    ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:esc"),
+                    ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                    ("apex64-krnl>", "shutdown"),
+                ],
+                work, out_dir, "m68_4_uefi_vm3_verbose_reboot",
+                grub_hotkey="s",
+                screendump_after_step=0,
+                timeout=max(120.0, args.timeout),
+            )
+            (out_dir / "matrix_b_vm3_verbose_reboot.log").write_text(log_b3, encoding="utf-8")
+            errs = check_markers(
+                log_b3,
+                [
+                    "[VIDEO64] backend=uefi-gop",
+                    "[FBCON] VERBOSE_BOOT_ACTIVE",
+                    "vram_readbacks=0",
+                    "[CM64] Setup OobeComplete=1",
+                    "[WINLOGON] OOBE_SKIPPED OobeComplete=1",
+                    "[PARAGONSHELL] READY STYLE=breeze",
+                    "PLUGINS=10 SKIPPED_BAD=0",
+                ],
+                "Matrix B VM3 (Exact-ISO PARAGONSHELL)",
+            )
+            if errs:
+                raise RuntimeError("; ".join(errs))
+        else:
+            log_b2 = run_installed_boot(
+                uefi_boot_args,
+                [
+                    ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                    ("apex64-krnl>", "winlogon --host=PARAGON-UEFI --user=UEFIUSER --res=800x600 --tz=UTC"),
+                    ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                    ("apex64-krnl>", "shutdown"),
+                ],
+                work, out_dir, "m68_4_uefi_vm2_oobe",
+            )
+            (out_dir / "matrix_b_vm2_oobe.log").write_text(log_b2, encoding="utf-8")
+            errs = check_markers(
+                log_b2,
+                [
+                    "[CM64] Setup OobeComplete=0",
+                    "[OOBE] STEP=4_NETWORK_FINISH net=offline",
+                    "[OOBE] COMPLETE user=UEFIUSER host=PARAGON-UEFI res=800x600 net=offline",
+                    "[PARAGONDESK] READY workarea=800x560 boot_ok=1 res=800x600 user=UEFIUSER host=PARAGON-UEFI",
+                ],
+                "Matrix B VM2",
+            )
+            if errs:
+                raise RuntimeError("; ".join(errs))
+            print("  [PASS] B2 (VM2, ISO detached, offline): Offline OOBE -> PRGNDESK READY", flush=True)
+
+            log_b3 = run_installed_boot(
+                uefi_boot_args,
+                [
+                    ("[FBCON] VERBOSE_BOOT_ACTIVE", ""),
+                    ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                    ("apex64-krnl>", "shutdown"),
+                ],
+                work, out_dir, "m68_4_uefi_vm3_verbose_reboot",
+                grub_hotkey="s",
+                screendump_after_step=0,
+            )
+            (out_dir / "matrix_b_vm3_verbose_reboot.log").write_text(log_b3, encoding="utf-8")
+            errs = check_markers(
+                log_b3,
+                [
+                    "[VIDEO64] backend=uefi-gop",
+                    "[FBCON] VERBOSE_BOOT_ACTIVE",
+                    "vram_readbacks=0",
+                    "[CM64] Setup OobeComplete=1",
+                    "[WINLOGON] OOBE_SKIPPED OobeComplete=1",
+                    "[PARAGONDESK] READY workarea=800x560 boot_ok=1 res=800x600 user=UEFIUSER host=PARAGON-UEFI",
+                ],
+                "Matrix B VM3",
+            )
+            if errs:
+                raise RuntimeError("; ".join(errs))
         print("  [PASS] B3 (VM3, ISO detached): Installed GRUB Verbose Boot (/SOS) + OOBE skipped + PRGNDESK READY", flush=True)
         report["matrices"]["uefi_ahci_3vm"] = {"status": "PASS", "verbose_boot_verified": True}
 
@@ -549,7 +684,7 @@ def main() -> int:
         # =====================================================================
         print("\n=== Matrix B2: UEFI OVMF (q35, NVMe) Install + ISO-Detached Boot ===", flush=True)
         disk_nvme = work / "uefi_nvme.img"
-        m68_2.create_blank_disk(disk_nvme, 256)
+        m68_2.create_blank_disk(disk_nvme, 512 if args.expect_paragonshell else 256)
         ovmf_vars_nvme = work / "ovmf_vars_nvme.fd"
         shutil.copy2(ovmf_vars_src, ovmf_vars_nvme)
 
@@ -581,13 +716,23 @@ def main() -> int:
             "-drive", f"file={disk_nvme},format=raw,if=none,id=nv0",
             "-device", "nvme,drive=nv0,serial=PARAGONNVME,bootindex=1",
         ]
-        log_n2 = run_installed_boot(
-            nvme_boot_args,
+        n2_cmds = (
             [
+                ("[PARAGONSHELL] READY STYLE=breeze", "@QMP:esc"),
                 ("[WINLOGON] SESSION_HANDOFF_OK", ""),
                 ("apex64-krnl>", "shutdown"),
-            ],
+            ]
+            if args.expect_paragonshell
+            else [
+                ("[WINLOGON] SESSION_HANDOFF_OK", ""),
+                ("apex64-krnl>", "shutdown"),
+            ]
+        )
+        log_n2 = run_installed_boot(
+            nvme_boot_args,
+            n2_cmds,
             work, out_dir, "m68_4_uefi_nvme_boot",
+            timeout=max(120.0, args.timeout),
         )
         (out_dir / "matrix_b2_nvme_boot.log").write_text(log_n2, encoding="utf-8")
         errs = check_markers(

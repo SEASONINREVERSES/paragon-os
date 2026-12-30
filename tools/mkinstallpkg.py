@@ -179,6 +179,24 @@ def build_package_from_items(
     }
 
 
+QT_CONF_BYTES = b"[Paths]\nPlugins=QT5\n"
+UX_BUNDLE_SKIP_FILES = {"THEMEPK.ZIP", "PRGNSHL.EXE", "PRGNSET.EXE"}
+UX_BUNDLE_ROOT_EXES = {"PARAGONSHELL.EXE", "PARAGONSET.EXE", "PRGNMON.EXE"}
+UX_BUNDLE_SKIP_CONFIGS = {
+    "BREEZELIGHT.COLORS", "BREEZEDARK.COLORS",
+    "PANELS.DEFAULT.JSON", "APPS.JSON",
+    "PARAGON-BREEZE-LIGHT.SVG", "PARAGON-BREEZE-DARK.SVG", "CLASSIC-NT.SVG",
+}
+BREEZE_ICONS_REQUIRED_RELS = (
+    "breeze/index.theme",
+    "breeze/aliases.map",
+    "breeze-dark/index.theme",
+    "breeze-dark/aliases.map",
+    "COPYING.LIB",
+    "COPYING-ICONS",
+)
+
+
 def collect_repo_payload(
     repo_root: Path,
     build_dir: Path,
@@ -190,6 +208,8 @@ def collect_repo_payload(
     qt_bundle_dir: Path | None = None,
     efi_bootx64: Path | None = None,
     ux_bundle_dir: Path | None = None,
+    breeze_icons_dir: Path | None = None,
+    require_integrated: bool = False,
 ) -> list[PayloadItem]:
     items: list[PayloadItem] = []
 
@@ -273,8 +293,19 @@ def collect_repo_payload(
     _add_tree(repo_root / "assets" / "themes" / "colors", "\\APEX\\PARAGON\\THEMES\\COLORS")
     _add_tree(repo_root / "assets" / "wallpapers", "\\APEX\\PARAGON\\WALLPAPERS")
 
-    _add_tree(wine_dlls_dir, "\\APEX\\QT5")
-    _add_tree(tier2_dlls_dir, "\\APEX\\QT5")
+    # Only stage .DLL files from wine_dlls_dir and tier2_dlls_dir (skip JSON manifests & source tarballs)
+    def _add_dll_dir(dll_dir: Path | None) -> None:
+        if dll_dir is None or not dll_dir.is_dir():
+            return
+        for fp in sorted(dll_dir.iterdir()):
+            if fp.is_file() and fp.suffix.upper() == ".DLL":
+                dest = f"\\APEX\\QT5\\{fp.name}"
+                if dest.upper() not in existing_sys:
+                    items.append(PayloadItem("SYS", dest, fp.read_bytes()))
+                    existing_sys.add(dest.upper())
+
+    _add_dll_dir(wine_dlls_dir)
+    _add_dll_dir(tier2_dlls_dir)
     _add_tree(qt_bundle_dir, "\\APEX\\QT5")
     if ux_bundle_dir is not None and ux_bundle_dir.is_dir():
         for exe_name in ("PARAGONSHELL.EXE", "PARAGONSET.EXE", "PRGNMON.EXE"):
@@ -284,7 +315,66 @@ def collect_repo_payload(
                 if dest.upper() not in existing_sys:
                     items.append(PayloadItem("SYS", dest, ep.read_bytes()))
                     existing_sys.add(dest.upper())
-        _add_tree(ux_bundle_dir, "\\APEX\\QT5")
+        for p in sorted(ux_bundle_dir.rglob("*")):
+            if not p.is_file():
+                continue
+            rel_posix = p.relative_to(ux_bundle_dir).as_posix()
+            top_upper = rel_posix.upper()
+            if top_upper in UX_BUNDLE_SKIP_FILES or top_upper in UX_BUNDLE_ROOT_EXES or top_upper in UX_BUNDLE_SKIP_CONFIGS:
+                continue
+            dest = "\\APEX\\QT5\\" + rel_posix.replace("/", "\\")
+            if dest.upper() not in existing_sys:
+                items.append(PayloadItem("SYS", dest, p.read_bytes()))
+                existing_sys.add(dest.upper())
+
+    if (ux_bundle_dir is not None and ux_bundle_dir.is_dir()) or (qt_bundle_dir is not None and qt_bundle_dir.is_dir()):
+        qt_conf_dest = "\\APEX\\qt.conf"
+        if qt_conf_dest.upper() not in existing_sys:
+            items.append(PayloadItem("SYS", qt_conf_dest, QT_CONF_BYTES))
+            existing_sys.add(qt_conf_dest.upper())
+
+    if breeze_icons_dir is not None and breeze_icons_dir.is_dir():
+        # Support either breeze_icons_dir containing breeze-icons.tar.gz directly or as sibling
+        tgz_cands = [
+            breeze_icons_dir / "breeze-icons.tar.gz",
+            breeze_icons_dir.parent / f"{breeze_icons_dir.name}.tar.gz",
+            breeze_icons_dir.parent / "breeze-icons.tar.gz",
+        ]
+        for tgz in tgz_cands:
+            if tgz.is_file():
+                dest = "\\APEX\\PARAGON\\ICONS\\breeze-icons.tar.gz"
+                if dest.upper() not in existing_sys:
+                    items.append(PayloadItem("SYS", dest, tgz.read_bytes()))
+                    existing_sys.add(dest.upper())
+                break
+        for rel in BREEZE_ICONS_REQUIRED_RELS:
+            fp = breeze_icons_dir / rel
+            if fp.is_file():
+                dest = "\\APEX\\PARAGON\\ICONS\\" + rel.replace("/", "\\")
+                if dest.upper() not in existing_sys:
+                    items.append(PayloadItem("SYS", dest, fp.read_bytes()))
+                    existing_sys.add(dest.upper())
+
+    if require_integrated:
+        if not manifest_json.is_file():
+            raise RuntimeError(f"Missing release_payload_manifest.json at {manifest_json}")
+        pm = json.loads(manifest_json.read_text(encoding="utf-8"))
+        missing_req: list[str] = []
+        for group in (
+            "paragon_ux_assets",
+            "integrated_ux_files",
+            "integrated_wine_files",
+            "integrated_tier2_files",
+            "integrated_breeze_icons_files",
+        ):
+            for req_path in pm.get(group, []):
+                if req_path.upper() not in existing_sys:
+                    missing_req.append(f"{group}:{req_path}")
+        if missing_req:
+            raise RuntimeError(
+                f"WO-M74.1 FAIL-CLOSED: PARAGON.PKG missing {len(missing_req)} required integrated runtime/UX files: "
+                + ", ".join(missing_req[:15])
+            )
 
     return items
 
@@ -335,6 +425,8 @@ def main() -> int:
     ap.add_argument("--tier2-dlls-dir", default=None, help="Optional Tier 2 MIT DLLs directory")
     ap.add_argument("--qt-bundle-dir", default=None, help="Optional ICU-free Qt 5.15.2 bundle directory")
     ap.add_argument("--ux-bundle-dir", default=None, help="Optional M73 Paragon UX apps/widgets/Breeze bundle directory")
+    ap.add_argument("--breeze-icons-dir", default=None, help="Optional curated breeze-icons staged directory")
+    ap.add_argument("--require-integrated", action="store_true", help="Fail-closed if any integrated runtime/UX/Wine/Tier2/icon file is missing")
     ap.add_argument("--self-test", action="store_true", help="Run double-build determinism self-test")
     args = ap.parse_args()
 
@@ -354,6 +446,8 @@ def main() -> int:
         qt_bundle_dir=Path(args.qt_bundle_dir).resolve() if args.qt_bundle_dir else None,
         efi_bootx64=Path(args.efi_bootx64).resolve() if args.efi_bootx64 else None,
         ux_bundle_dir=Path(args.ux_bundle_dir).resolve() if args.ux_bundle_dir else None,
+        breeze_icons_dir=Path(args.breeze_icons_dir).resolve() if args.breeze_icons_dir else None,
+        require_integrated=args.require_integrated,
     )
     info = build_package_from_items(items, Path(args.out_dir).resolve(), version)
     print(

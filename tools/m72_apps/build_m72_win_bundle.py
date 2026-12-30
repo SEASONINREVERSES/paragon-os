@@ -86,6 +86,10 @@ def main() -> int:
         "--out-dir", str(breeze_out),
     ])
     shutil.copy2(breeze_out / "styles" / "breeze.dll", bundle_dir / "styles" / "breeze.dll")
+    breeze_src_tgz = breeze_out / "m70-breeze-5.27.11-corresponding-source.tar.gz"
+    if not breeze_src_tgz.is_file():
+        raise RuntimeError(f"Missing Breeze corresponding source tarball: {breeze_src_tgz}")
+    shutil.copy2(breeze_src_tgz, out_dir / "m70-breeze-5.27.11-corresponding-source.tar.gz")
 
     qt_bin = qt_dir / "bin"
     qt_inc = qt_dir / "include"

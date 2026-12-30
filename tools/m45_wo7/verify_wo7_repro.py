@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """
-M45 WO 7 — Repeatable Release Media Comparator & Manifest Verifier.
+M45 WO 7 / WO-M74.1 — Repeatable Release Media Comparator & Fail-Closed Manifest Verifier.
 
 Compares two independent clean workspace builds of the same revision:
   - Top-level bundle artifacts: ISO, disk-template.img, tar.gz, zip, kernel ELF
-  - Full FAT32 disk-template inventories and per-member SHA-256 digests
+  - Full FAT32 disk-template inventories (recursive under /APEX) and per-member SHA-256 digests
   - Full ISO9660 inventories and per-member SHA-256 digests (including every
     /boot/grub/i386-pc/*.mod and eltorito.img WITHOUT normalizing boot-module
     or El Torito differences)
-  - Fail-closed verification against tools/release_payload_manifest.json
+  - Fail-closed verification against tools/release_payload_manifest.json, including
+    WO-M74.1 mandatory /INSTALL/INSTALL.MAN + /INSTALL/PARAGON.PKG + 512 MiB disk
+    template verification when --require-integrated is set
   - Separate recording of container image digest, input hashes, observed build
     tool versions, and host QEMU version
 """
@@ -25,6 +27,7 @@ from pathlib import Path
 
 
 PART_OFFSET = 2048 * 512
+INTEGRATED_APEX_ROOT_FILES = {"PARAGONSHELL.EXE", "PARAGONSET.EXE", "PRGNMON.EXE", "QT.CONF"}
 
 
 def sha256_file(path: Path) -> str:
@@ -40,7 +43,7 @@ def run_cmd(argv: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 def list_fat32_tree(disk_img: Path) -> tuple[list[str], dict[str, dict]]:
-    """Return (root_dirs, {'/APEX/NAME': {'size': ..., 'sha256': ...}})."""
+    """Return (root_dirs, {'/APEX/...': {'size': ..., 'sha256': ...}}) recursively."""
     root_dirs: list[str] = []
     members: dict[str, dict] = {}
     img_spec = f"{disk_img}@@{PART_OFFSET}"
@@ -55,32 +58,28 @@ def list_fat32_tree(disk_img: Path) -> tuple[list[str], dict[str, dict]]:
             if entry:
                 root_dirs.append(entry.upper())
 
-    r_apex = run_cmd(["mdir", "-b", "-i", img_spec, "::/APEX"])
-    if r_apex.returncode != 0:
-        raise RuntimeError(f"mdir /APEX failed on {disk_img}: {r_apex.stderr}")
-
     with tempfile.TemporaryDirectory(prefix="wo7_fat_") as td:
-        for ln in r_apex.stdout.splitlines():
-            s = ln.strip()
-            if not s.startswith("::/APEX/"):
-                continue
-            name = s.split("/")[-1].strip().upper()
-            if not name:
-                continue
-            dst = Path(td) / name
-            r_cp = run_cmd(["mcopy", "-i", img_spec, f"::/APEX/{name}", str(dst)])
-            if r_cp.returncode != 0 or not dst.is_file():
-                raise RuntimeError(f"mcopy failed for ::/APEX/{name}: {r_cp.stderr}")
-            members[f"/APEX/{name}"] = {
-                "size": dst.stat().st_size,
-                "sha256": sha256_file(dst),
-            }
+        td_path = Path(td)
+        r_cp = run_cmd(["mcopy", "-s", "-i", img_spec, "::/APEX", str(td_path)])
+        if r_cp.returncode != 0:
+            raise RuntimeError(f"mcopy -s ::/APEX failed on {disk_img}: {r_cp.stderr}")
+        apex_dir = td_path / "APEX"
+        if not apex_dir.is_dir():
+            raise RuntimeError(f"Missing extracted APEX directory from {disk_img}")
+        for fp in sorted(apex_dir.rglob("*")):
+            if fp.is_file():
+                rel = fp.relative_to(apex_dir).as_posix()
+                members[f"/APEX/{rel}"] = {
+                    "size": fp.stat().st_size,
+                    "sha256": sha256_file(fp),
+                }
     return sorted(set(root_dirs)), dict(sorted(members.items()))
 
 
-def extract_and_hash_iso(iso_path: Path) -> dict[str, dict]:
-    """Extract ISO9660 tree with xorriso -osirrox and hash every regular file."""
+def extract_and_hash_iso(iso_path: Path) -> tuple[dict[str, dict], str]:
+    """Extract ISO9660 tree with xorriso -osirrox, hash every regular file, and return INSTALL.MAN text."""
     members: dict[str, dict] = {}
+    install_man_text = ""
     with tempfile.TemporaryDirectory(prefix="wo7_iso_") as td:
         td_path = Path(td)
         res = run_cmd([
@@ -97,7 +96,19 @@ def extract_and_hash_iso(iso_path: Path) -> dict[str, dict]:
                     "size": p.stat().st_size,
                     "sha256": sha256_file(p),
                 }
-    return members
+                if rel.upper() == "/INSTALL/INSTALL.MAN":
+                    install_man_text = p.read_text(encoding="ascii", errors="replace")
+    return members, install_man_text
+
+
+def parse_install_man_paths(install_man_text: str) -> set[str]:
+    paths: set[str] = set()
+    for ln in install_man_text.splitlines():
+        if ln.startswith("FILE|"):
+            parts = ln.split("|")
+            if len(parts) >= 3:
+                paths.add(parts[2].upper())
+    return paths
 
 
 def validate_manifest(
@@ -107,17 +118,38 @@ def validate_manifest(
     fat_members: dict[str, dict],
     iso_members: dict[str, dict],
     bundle_dir: Path,
+    install_man_text: str = "",
+    disk_size_bytes: int = 0,
+    require_integrated: bool = False,
 ) -> list[str]:
     errors: list[str] = []
-    expected_disk = sorted(manifest["release_disk_files"])
-    actual_disk = sorted(k.split("/")[-1] for k in fat_members.keys())
-    if actual_disk != expected_disk:
-        missing = sorted(set(expected_disk) - set(actual_disk))
-        extra = sorted(set(actual_disk) - set(expected_disk))
+    expected_disk = sorted(f.upper() for f in manifest["release_disk_files"])
+    top_apex_files = sorted(
+        k.split("/")[-1].upper()
+        for k in fat_members.keys()
+        if k.count("/") == 2 and k.startswith("/APEX/")
+    )
+    if require_integrated:
+        actual_core_disk = sorted(
+            f for f in top_apex_files if f not in INTEGRATED_APEX_ROOT_FILES
+        )
+        missing_ux_root = sorted(INTEGRATED_APEX_ROOT_FILES - set(top_apex_files))
+        if missing_ux_root:
+            errors.append(f"integrated disk missing required /APEX/ UX files: {missing_ux_root}")
+        if disk_size_bytes < 512 * 1024 * 1024:
+            errors.append(
+                f"integrated disk template too small: {disk_size_bytes} bytes (< 512 MiB)"
+            )
+    else:
+        actual_core_disk = top_apex_files
+
+    if actual_core_disk != expected_disk:
+        missing = sorted(set(expected_disk) - set(actual_core_disk))
+        extra = sorted(set(actual_core_disk) - set(expected_disk))
         errors.append(f"release_disk_files mismatch: missing={missing} extra={extra}")
 
     forbidden_dev = set(f.upper() for f in manifest["dev_only_excluded_files"])
-    leaked_dev = sorted(set(actual_disk) & forbidden_dev)
+    leaked_dev = sorted(set(top_apex_files) & forbidden_dev)
     if leaked_dev:
         errors.append(f"dev-only files leaked onto release disk: {leaked_dev}")
 
@@ -130,9 +162,32 @@ def validate_manifest(
         if req_iso not in iso_members:
             errors.append(f"missing required ISO member: {req_iso}")
 
+    if require_integrated:
+        man_paths = parse_install_man_paths(install_man_text)
+        fat_upper_win = {k.replace("/", "\\").upper() for k in fat_members.keys()}
+        for group in (
+            "paragon_ux_assets",
+            "integrated_ux_files",
+            "integrated_wine_files",
+            "integrated_tier2_files",
+            "integrated_breeze_icons_files",
+        ):
+            for req_p in manifest.get(group, []):
+                ru = req_p.upper()
+                if ru not in man_paths:
+                    errors.append(f"INSTALL.MAN missing required {group} entry: {req_p}")
+                if ru not in fat_upper_win:
+                    errors.append(f"512 MiB disk template missing required {group} entry: {req_p}")
+        pkg_meta = iso_members.get("/INSTALL/PARAGON.PKG")
+        if not pkg_meta or pkg_meta["size"] < 32 * 1024 * 1024:
+            sz = pkg_meta["size"] if pkg_meta else 0
+            errors.append(f"PARAGON.PKG unexpectedly small for integrated release: {sz} bytes (< 32 MiB)")
+
     expected_bundle = sorted(
         f.replace("{VERSION}", version) for f in manifest["release_bundle_files"]
     )
+    if require_integrated:
+        expected_bundle = sorted(set(expected_bundle) | {"COPYING.LGPL-2.1", "COPYING.LGPL-3.0"})
     actual_bundle = sorted(p.name for p in bundle_dir.iterdir() if p.is_file())
     if actual_bundle != expected_bundle:
         missing = sorted(set(expected_bundle) - set(actual_bundle))
@@ -167,7 +222,7 @@ def compare_member_maps(m1: dict[str, dict], m2: dict[str, dict]) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description="WO 7 clean double-build release media comparator")
     ap.add_argument("--manifest", required=True, help="Path to tools/release_payload_manifest.json")
-    ap.add_argument("--version", required=True, help="Expected Apex OS version (e.g. 0.4.5)")
+    ap.add_argument("--version", required=True, help="Expected Apex OS version (e.g. 0.5.4)")
     ap.add_argument("--build1-dir", required=True, help="First clean build release-v<VER> directory")
     ap.add_argument("--build2-dir", required=True, help="Second clean build release-v<VER> directory")
     ap.add_argument("--kernel1", required=True, help="Build 1 apex_krnl64.elf")
@@ -176,6 +231,7 @@ def main() -> int:
     ap.add_argument("--host-qemu-version", default="unknown", help="Host QEMU version string")
     ap.add_argument("--input-hashes-json", default="", help="Optional JSON file of declared input hashes")
     ap.add_argument("--tool-versions-json", default="", help="Optional JSON file of observed container tool versions")
+    ap.add_argument("--require-integrated", action="store_true", help="WO-M74.1 fail-closed check for full integrated runtime/UX ISO + 512 MiB disk template")
     ap.add_argument("--out-report", required=True, help="Output JSON report path")
     args = ap.parse_args()
 
@@ -210,11 +266,21 @@ def main() -> int:
 
     rdirs1, fat1 = list_fat32_tree(b1 / disk_name)
     rdirs2, fat2 = list_fat32_tree(b2 / disk_name)
-    iso1 = extract_and_hash_iso(b1 / iso_name)
-    iso2 = extract_and_hash_iso(b2 / iso_name)
+    iso1, man1 = extract_and_hash_iso(b1 / iso_name)
+    iso2, man2 = extract_and_hash_iso(b2 / iso_name)
 
-    man_err1 = validate_manifest(manifest, ver, rdirs1, fat1, iso1, b1 / bundle_name)
-    man_err2 = validate_manifest(manifest, ver, rdirs2, fat2, iso2, b2 / bundle_name)
+    man_err1 = validate_manifest(
+        manifest, ver, rdirs1, fat1, iso1, b1 / bundle_name,
+        install_man_text=man1,
+        disk_size_bytes=(b1 / disk_name).stat().st_size,
+        require_integrated=args.require_integrated,
+    )
+    man_err2 = validate_manifest(
+        manifest, ver, rdirs2, fat2, iso2, b2 / bundle_name,
+        install_man_text=man2,
+        disk_size_bytes=(b2 / disk_name).stat().st_size,
+        require_integrated=args.require_integrated,
+    )
 
     fat_cmp = compare_member_maps(fat1, fat2)
     iso_cmp = compare_member_maps(iso1, iso2)
@@ -236,9 +302,10 @@ def main() -> int:
     )
 
     report = {
-        "schema_version": 1,
+        "schema_version": 2,
         "version": ver,
         "manifest_version": manifest.get("manifest_version"),
+        "require_integrated": args.require_integrated,
         "container_image_digest": args.container_digest,
         "host_qemu_version": args.host_qemu_version,
         "input_hashes": input_hashes,
@@ -256,7 +323,7 @@ def main() -> int:
     out_p.parent.mkdir(parents=True, exist_ok=True)
     out_p.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
-    print(f"[WO7_REPRO] overall_pass={overall_pass}")
+    print(f"[WO7_REPRO] overall_pass={overall_pass} require_integrated={args.require_integrated}")
     for k, v in top_artifacts.items():
         print(f"  {k:14s}: byte_identical={v['byte_identical']} size={v['build1_size']} sha256={v['build1_sha256']}")
     print(f"  fat32_members : all_identical={fat_cmp['all_identical']} count={fat_cmp['total_build1']}")
@@ -264,7 +331,7 @@ def main() -> int:
     if not iso_cmp["all_identical"]:
         print(f"  iso9660_diffs  : differing={[m['path'] for m in iso_cmp['different_members'][:10]]} only_b1={iso_cmp['only_in_build1'][:5]} only_b2={iso_cmp['only_in_build2'][:5]}", file=sys.stderr)
     if man_err1 or man_err2:
-        print(f"  manifest_errs : b1={man_err1} b2={man_err2}", file=sys.stderr)
+        print(f"  manifest_errs : b1={man_err1[:10]} b2={man_err2[:10]}", file=sys.stderr)
     return 0 if overall_pass else 1
 
 

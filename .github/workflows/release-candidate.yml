@@ -11,7 +11,7 @@ on:
       timeout_seconds:
         description: 'Per-boot QEMU timeout in seconds for exact-media qualification'
         required: false
-        default: '120'
+        default: '240'
         type: string
 
 permissions:
@@ -25,8 +25,9 @@ env:
 jobs:
   wo7-reproducible-rc-build:
     name: WO7 Digest-Pinned Clean Double-Build & Manifest Gate
+    needs: [m73-ux-windows-bundle]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -60,6 +61,29 @@ jobs:
           docker run --rm --network=none "${BUILD_CONTAINER}" cat /etc/apex-build-container-versions.json \
             | tee build/rc/wo7_container_versions.json
           echo "container_digest=${BUILD_CONTAINER}" | tee build/rc/wo7_container_digest.txt
+
+      - name: Download pinned Windows UX & Qt 5.15.2 bundle for integrated release packaging
+        uses: actions/download-artifact@v4
+        with:
+          name: rc-m73-win-ux-bundle-v${{ inputs.expected_version }}
+          path: build/rc-m73-win-bundle
+
+      - name: Cache verified upstream KDE breeze-icons 5.116.0 tarball
+        uses: actions/cache@v4
+        with:
+          path: third_party/breeze-icons-dist
+          key: ${{ runner.os }}-breeze-icons-5.116.0-v1
+
+      - name: Fetch, SHA-256 verify & stage curated breeze-icons 5.116.0
+        run: |
+          set -euo pipefail
+          mkdir -p third_party/breeze-icons-dist build/rc-breeze-icons
+          ICONS_TAR="third_party/breeze-icons-dist/breeze-icons-5.116.0.tar.xz"
+          if [ ! -f "${ICONS_TAR}" ]; then
+            curl -fsSL --retry 3 "https://download.kde.org/Attic/frameworks/5.116/breeze-icons-5.116.0.tar.xz" -o "${ICONS_TAR}"
+          fi
+          echo "bd41fad0135606ce0a00a395aaf88cb0a7989f998cfb44cd6e0b777fb75bf3d2  ${ICONS_TAR}" | sha256sum -c -
+          python3 -B tools/m70_qt_style/stage_breeze_icons.py             --tarball "${ICONS_TAR}"             --out-dir build/rc-breeze-icons/breeze-icons
 
       - name: Cache verified upstream GNU GRUB 2.14 source tarball
         uses: actions/cache@v4
@@ -139,6 +163,8 @@ jobs:
             -e TZ=UTC \
             -e VER="${VER}" \
             -v "${WS1}:/work" \
+            -v "$PWD/build/rc-m73-win-bundle/bundle:/ux-bundle:ro" \
+            -v "$PWD/build/rc-breeze-icons:/breeze-icons-root:ro" \
             -w /work \
             "${BUILD_CONTAINER}" \
             bash -euo pipefail -c '
@@ -177,9 +203,21 @@ jobs:
               make ARCH=amd64 all
               make ARCH=i386 build/apex_krnl.elf
 
+              python3 -B tools/m48_wine/build_wine_dlls.py --repo-root /work --out-dir /work/build/rc-wine-dlls
+              python3 -B tools/m49_qt/build_tier2_dlls.py --repo-root /work --out-dir /work/build/rc-tier2-dlls
+
               OUT_DIR="build/amd64/release-v${VER}"
               python3 -B tools/build_release_bundle.py --self-test
-              python3 -B tools/build_release_bundle.py --repo-root . --build-dir build/amd64 --out-dir "${OUT_DIR}"
+              python3 -B tools/build_release_bundle.py \
+                --repo-root . \
+                --build-dir build/amd64 \
+                --out-dir "${OUT_DIR}" \
+                --disk-size-mib 512 \
+                --wine-dlls-dir /work/build/rc-wine-dlls \
+                --tier2-dlls-dir /work/build/rc-tier2-dlls \
+                --ux-bundle-dir /ux-bundle \
+                --breeze-icons-dir /breeze-icons-root/breeze-icons \
+                --require-integrated
               (cd "${OUT_DIR}" && sha256sum -c "apex-os-v${VER}-SHA256SUMS.txt")
 
               python3 -B tools/verify_m43_release_audit.py --self-test
@@ -199,6 +237,8 @@ jobs:
             -e TZ=UTC \
             -e VER="${VER}" \
             -v "${WS2}:/work" \
+            -v "$PWD/build/rc-m73-win-bundle/bundle:/ux-bundle:ro" \
+            -v "$PWD/build/rc-breeze-icons:/breeze-icons-root:ro" \
             -w /work \
             "${BUILD_CONTAINER}" \
             bash -euo pipefail -c '
@@ -208,8 +248,20 @@ jobs:
               export PATH="/work/third_party/grub-2.14-prefix/bin:$PATH"
 
               make ARCH=amd64 all
+              python3 -B tools/m48_wine/build_wine_dlls.py --repo-root /work --out-dir /work/build/rc-wine-dlls
+              python3 -B tools/m49_qt/build_tier2_dlls.py --repo-root /work --out-dir /work/build/rc-tier2-dlls
+
               OUT_DIR="build/amd64/release-v${VER}"
-              python3 -B tools/build_release_bundle.py --repo-root . --build-dir build/amd64 --out-dir "${OUT_DIR}"
+              python3 -B tools/build_release_bundle.py \
+                --repo-root . \
+                --build-dir build/amd64 \
+                --out-dir "${OUT_DIR}" \
+                --disk-size-mib 512 \
+                --wine-dlls-dir /work/build/rc-wine-dlls \
+                --tier2-dlls-dir /work/build/rc-tier2-dlls \
+                --ux-bundle-dir /ux-bundle \
+                --breeze-icons-dir /breeze-icons-root/breeze-icons \
+                --require-integrated
               (cd "${OUT_DIR}" && sha256sum -c "apex-os-v${VER}-SHA256SUMS.txt")
             '
 
@@ -244,6 +296,7 @@ jobs:
               --host-qemu-version "recorded-in-qualification-job" \
               --input-hashes-json /out/input_hashes.json \
               --tool-versions-json /out/wo7_container_versions.json \
+              --require-integrated \
               --out-report /out/wo7_repro_report.json
 
           # Retain ONE exact immutable qualified output bundle (Build 1) for downstream qualification & promotion
@@ -252,6 +305,10 @@ jobs:
           (cd "build/amd64/release-v${VER}" && sha256sum -c "apex-os-v${VER}-SHA256SUMS.txt")
           sha256sum "${WS1}/build/amd64/apex_krnl64.elf" | awk '{print "double_build_sha256=" $1}' | tee build/rc/double_build_sha256.txt
           cp -a "${WS1}/third_party/grub-2.14-dist/grub_gpg_proof.json" build/rc/grub_gpg_proof.json
+          mkdir -p build/rc/corresponding-source
+          cp -a "${WS1}/build/rc-wine-dlls/m48-wine-10.0-corresponding-source.tar.gz" build/rc/corresponding-source/
+          cp -a "build/rc-m73-win-bundle/m70-breeze-5.27.11-corresponding-source.tar.gz" build/rc/corresponding-source/
+          (cd build/rc/corresponding-source && sha256sum m48-wine-10.0-corresponding-source.tar.gz m70-breeze-5.27.11-corresponding-source.tar.gz > CORRESPONDING-SOURCE-SHA256SUMS.txt)
 
       - name: Upload exact immutable release candidate bundle
         uses: actions/upload-artifact@v4
@@ -264,6 +321,16 @@ jobs:
             build/amd64/release-v${{ inputs.expected_version }}/apex-os-v${{ inputs.expected_version }}-amd64.iso
             build/amd64/release-v${{ inputs.expected_version }}/apex-os-v${{ inputs.expected_version }}-disk-template.img
             build/amd64/release-v${{ inputs.expected_version }}/apex-os-v${{ inputs.expected_version }}-SHA256SUMS.txt
+
+      - name: Upload GPL/LGPL corresponding-source tarballs (Wine 10.0 & plasma/breeze 5.27.11)
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc-corresponding-source-v${{ inputs.expected_version }}
+          if-no-files-found: error
+          path: |
+            build/rc/corresponding-source/m48-wine-10.0-corresponding-source.tar.gz
+            build/rc/corresponding-source/m70-breeze-5.27.11-corresponding-source.tar.gz
+            build/rc/corresponding-source/CORRESPONDING-SOURCE-SHA256SUMS.txt
 
       - name: Upload WO7 reproducibility & provenance metadata
         uses: actions/upload-artifact@v4
@@ -789,10 +856,10 @@ jobs:
             build/m49-rc-qual-out/*.ppm
 
   m68-4-install-oobe-rc-qual:
-    name: M68.4 Exact-Media Dual-Firmware 3-VM Install & OOBE Gate
+    name: M68.4 Exact-Media Dual-Firmware 3-VM Install & OOBE Gate (Zero Side-Loading)
     needs: wo7-reproducible-rc-build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -822,7 +889,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B tools/m68_installer/run_m68_install_e2e.py --self-test
-          python3 -B tools/m68_installer/run_m68_install_e2e.py             --iso "build/amd64/release-v${VER}/apex-os-v${VER}-amd64.iso"             --out-dir build/rc/m68-4-e2e             --timeout "${{ inputs.timeout_seconds }}"
+          python3 -B tools/m68_installer/run_m68_install_e2e.py --iso "build/amd64/release-v${VER}/apex-os-v${VER}-amd64.iso" --out-dir build/rc/m68-4-e2e --timeout "${{ inputs.timeout_seconds }}" --expect-paragonshell
 
       - name: Re-verify immutable RC bundle SHA-256 post-qualification
         env:
