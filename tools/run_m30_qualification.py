@@ -89,6 +89,17 @@ FORBIDDEN_RELEASE_MARKERS = [
 ]
 
 
+def _boot_legacy_release_m30(sess: m28.QemuSession) -> None:
+    """Select legacy kernel desktop via GRUB serial cmdline on integrated v0.5.4.2+ ISOs."""
+    sess.wait_for("Diagnostic Serial Shell", timeout=25.0)
+    time.sleep(0.15)
+    sess.send_serial("c")
+    sess.wait_for("grub>", timeout=10.0)
+    sess.send_serial("multiboot /boot/apex_krnl64.elf apex_mode=release apex_legacy_shell=1\r")
+    sess.wait_for("grub>", timeout=15.0)
+    sess.send_serial("boot\r")
+
+
 def check_release_log_invariants(log_text: str, boot_label: str, expect_desktop: bool = True) -> None:
     if f"[RELEASE64] BOOT_MODE=release version={VERSION}" not in log_text:
         raise AssertionError(f"{boot_label}: missing [RELEASE64] BOOT_MODE=release version={VERSION}")
@@ -464,7 +475,7 @@ def run_live(args: argparse.Namespace) -> int:
         try:
             b1.start()
             assert b1.qmp is not None
-            # Wait passively past 3s GRUB timeout — zero QMP intervention during boot!
+            _boot_legacy_release_m30(b1)
             b1.wait_for(f"[RELEASE64] BOOT_MODE=release version={VERSION}", timeout=35.0)
             b1.wait_for("[RELEASE64] RUNTIME_CHECK ok=10/10 missing=0", timeout=25.0)
             b1.wait_for(f"[SHELL] RELEASE_DESKTOP_READY ver={VERSION} wnd=2 missing=0", timeout=30.0)
@@ -582,6 +593,7 @@ def run_live(args: argparse.Namespace) -> int:
         try:
             b2.start()
             assert b2.qmp is not None
+            _boot_legacy_release_m30(b2)
             b2.wait_for(f"[RELEASE64] BOOT_MODE=release version={VERSION}", timeout=35.0)
             b2.wait_for("[RELEASE64] RUNTIME_CHECK ok=10/10 missing=0", timeout=25.0)
             b2.wait_for(f"[SHELL] RELEASE_DESKTOP_READY ver={VERSION} wnd=2 missing=0", timeout=30.0)

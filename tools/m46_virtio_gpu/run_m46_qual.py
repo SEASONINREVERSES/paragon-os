@@ -261,6 +261,19 @@ def verify_desktop_and_start_click(
     return result
 
 
+def _boot_legacy_release_m46(sess: CustomQemuSession, extra_args: str = "") -> None:
+    """Boot release mode with apex_legacy_shell=1 via GRUB serial cmdline."""
+    sess.wait_for("Diagnostic Serial Shell", timeout=25.0)
+    time.sleep(0.15)
+    sess.send_raw("c")
+    sess.wait_for("grub>", timeout=10.0)
+    off_g = len(sess.full_log())
+    cmd = f"multiboot /boot/apex_krnl64.elf apex_mode=release apex_legacy_shell=1{extra_args}\r"
+    sess.send_raw(cmd)
+    sess.wait_for("grub>", timeout=15.0, start_offset=off_g)
+    sess.send_raw("boot\r")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="M46 Virtio-GPU 2D & BGA Fallback QMP Qualification")
     ap.add_argument("--qemu", default="qemu-system-x86_64")
@@ -296,6 +309,7 @@ def main() -> int:
     )
     try:
         s1.start()
+        _boot_legacy_release_m46(s1)
         log1 = s1.wait_for("[SHELL] READY wnd=2", timeout=60.0)
         if "[VIDEO64] backend=virtio-gpu-2d mode=800x600x32" not in log1:
             raise AssertionError("M46-T02 FAIL: missing [VIDEO64] backend=virtio-gpu-2d in pure virtio-gpu boot")
@@ -389,6 +403,7 @@ def main() -> int:
     )
     try:
         s2.start()
+        _boot_legacy_release_m46(s2)
         log2 = s2.wait_for("[SHELL] READY wnd=2", timeout=60.0)
         if "[VIDEO64] backend=bga-lfb mode=800x600x32 lfb=0xFFFF900000000000 fallback_reason=no_device" not in log2:
             raise AssertionError("M46-T06 FAIL: missing expected no_device BGA fallback telemetry")
@@ -414,15 +429,7 @@ def main() -> int:
     )
     try:
         s3.start()
-        # Enter GRUB serial command line and pass apex_virtio_gpu=fail to multiboot cmdline
-        s3.wait_for("Diagnostic Serial Shell", timeout=25.0)
-        time.sleep(0.15)
-        s3.send_raw("c")
-        s3.wait_for("grub>", timeout=10.0)
-        off_g = len(s3.full_log())
-        s3.send_raw("multiboot /boot/apex_krnl64.elf apex_mode=release apex_virtio_gpu=fail\r")
-        s3.wait_for("grub>", timeout=15.0, start_offset=off_g)
-        s3.send_raw("boot\r")
+        _boot_legacy_release_m46(s3, " apex_virtio_gpu=fail")
 
         log3 = s3.wait_for("[SHELL] READY wnd=2", timeout=60.0)
         if "[VIDEO64] backend=bga-lfb mode=800x600x32 lfb=0xFFFF900000000000 fallback_reason=init_failed" not in log3:
