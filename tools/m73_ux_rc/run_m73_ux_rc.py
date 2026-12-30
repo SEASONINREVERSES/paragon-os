@@ -216,7 +216,7 @@ def run_backend(
     try:
         sess3.start()
         assert sess3.qmp is not None
-        if not m72q.wait_for_marker(sess3, "[RELEASE64] LIVE_BOOT_SHELL=\APEX\PARAGONSHELL.EXE", 90.0):
+        if not m72q.wait_for_marker(sess3, r"[RELEASE64] LIVE_BOOT_SHELL=\APEX\PARAGONSHELL.EXE", 90.0):
             raise TimeoutError(f"[{mode}] WO-M74.3 live boot did not route to PARAGONSHELL.EXE")
         if not m72q.wait_for_marker(sess3, "[PARAGONSHELL] READY STYLE=breeze", 90.0):
             raise TimeoutError(f"[{mode}] WO-M74.3 live-boot PARAGONSHELL.EXE did not reach READY")
