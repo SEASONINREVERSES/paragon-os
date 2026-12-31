@@ -14,7 +14,7 @@
 
 | Area | Works Today (`v0.5.4.2`) | Not Ready Yet |
 | :--- | :--- | :--- |
-| **Install & First Boot** | Bootable hybrid BIOS & 64-bit UEFI installer ISO (51.0 MiB), 6-page graphical setup, first-boot OOBE wizard, and standalone installed-disk boot | Bare-metal PC installation (QEMU VM only today) |
+| **Install & First Boot** | Bootable hybrid BIOS & 64-bit UEFI installer ISO (52.8 MiB), 6-page graphical setup, first-boot OOBE wizard, and standalone installed-disk boot | Bare-metal PC installation (QEMU VM only today) |
 | **Desktop & Themes** | Modular Breeze-styled desktop (`PARAGONSHELL.EXE`) with 4 panel layouts, 10 widgets, `PARAGONSET.EXE` (6-tab appearance & wallpaper settings), offline theme importer, and `PRGNMON.EXE` system monitor | Kvantum SVG themes (`v0.5.5`), window snapping & auto-hide docks (`v0.5.5`), multi-monitor displays |
 | **Windows Apps & Runtimes** | Integrated Qt 5.15.2, selective Wine 10.0 DLLs, 11 core Win32/NT DLLs, File Explorer, Task Manager, `CMD.EXE` (`.bat` scripting), `DISKPART.EXE`, and basic HTTP viewer | Full arbitrary Windows desktop software, 32-bit Windows (`WoW64`) apps, modern web browser (`v0.5.7`) |
 | **Storage & USB** | SATA/AHCI, NVMe, VirtIO-SCSI, IDE, USB keyboard/mouse/flash drives, writable FAT32 (long filenames), `ext2`, and read-only CD-ROM | NTFS volumes, exFAT (permanently out of scope) |
@@ -23,7 +23,7 @@
 
 ## Try It in 5 Minutes (`v0.5.4.2`)
 
-Download the **51.0 MiB integrated ISO** (`apex-os-v0.5.4.2-amd64.iso`) and checksums (`apex-os-v0.5.4.2-SHA256SUMS.txt`) from **[Release `v0.5.4.2`](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.4.2)**.
+Download the **52.8 MiB integrated ISO** (`apex-os-v0.5.4.2-amd64.iso`) and checksums (`apex-os-v0.5.4.2-SHA256SUMS.txt`) from **[Release `v0.5.4.2`](https://github.com/SEASONINREVERSES/paragon-os/releases/tag/v0.5.4.2)**.
 
 ### Linux (Ubuntu / Debian / Fedora / Arch)
 
@@ -79,7 +79,7 @@ bash tools/build_and_boot_amd64_gui.sh
 - **[`docs/QUICKSTART.md`](docs/QUICKSTART.md)** — Step-by-step download, SHA-256 verification, Linux & Windows 11 QEMU setup, installer walkthrough, and live preview mode (`v0.5.4.2`)
 - **[`docs/PARAGON_OS_MANUAL.md`](docs/PARAGON_OS_MANUAL.md)** — Complete Operating & Developer Manual (overview, system requirements, desktop, CLI, debugging native Windows PE64 apps)
 - **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** — Deep technical architecture (AMD64 kernel, NT memory/executive/SEH internals, 11 locked Win32/NT DLLs, SWAR compositor, storage & boot)
-- **[`docs/STATUS.md`](docs/STATUS.md)** — Detailed component maturity, WO 5 export contracts (`790` exports), and qualification matrix (`v0.5.4.2`)
+- **[`docs/STATUS.md`](docs/STATUS.md)** — Detailed component maturity, WO 5 export contracts (`791` exports), and qualification matrix (`v0.5.4.2`)
 - **[`docs/ROADMAP.md`](docs/ROADMAP.md)** — Completed milestones (`M51`–`M74.1`) and locked `v0.5.5`–`v0.5.7` (`M75`–`M87`) + `v0.5.8`/`v0.6.0` roadmap
 - **[`docs/DOCS_INDEX.md`](docs/DOCS_INDEX.md)** — Full index of release notes (`v0.5.4.2`, `v0.5.4.1`, `v0.5.4`, `v0.5.3.1`...), design specs, CI/release policies, and historical logs
 
