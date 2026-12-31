@@ -5,7 +5,10 @@ Paragon OS bundles pre-rasterized assets and downloads pinned, **unmodified** up
 ## 1. DejaVu Fonts (`DejaVuSans`, `DejaVuSans-Bold`, `DejaVuSansMono`)
 - **Source:** DejaVu Fonts Project (`/usr/share/fonts/truetype/dejavu/`)
 - **License:** Bitstream Vera Fonts License & Arev Fonts License (permissive free software license allowing redistribution and modification with copyright notice).
-- **Usage:** Pre-rasterized into 8-bit anti-aliased glyph atlases (`FONTS.PAK` / `apex_fonts_data.h`) by `tools/mkfontpack.py`.
+- **Usage:** Pre-rasterized into 8-bit anti-aliased glyph atlases (`FONTS.PAK` / `apex_fonts_data.h`) by `tools/mkfontpack.py`, and pinned TrueType `.ttf` files staged under `assets/fonts/` -> `\APEX\FONTS\` for Ring 0 / `GDI32.DLL` TrueType font enumeration and glyph rasterization (WO-M74.4):
+  - `DejaVuSans.ttf` (`abdc775b21b1bc470d50c97e790d276f2054b7504e56e5bd3e64f48d68582322`)
+  - `DejaVuSans-Bold.ttf` (`0d977336a6d5fba34eab8e3199eb218327161b5143749f802982c2bc34df0c96`)
+  - `DejaVuSansMono.ttf` (`0f5db4f1749979d961019838b160bec74abdf7f9eca69553fe1aa856bbff49a4`)
 
 ## 2. Adwaita Icon Theme
 - **Source:** GNOME Adwaita Icon Theme (`/usr/share/icons/Adwaita/`)

@@ -534,6 +534,7 @@ C_SRCS := \
     lib/apex_rt/rt_cfg.c \
     lib/apex_rt/m35_selftest.c \
     windows/core/font.c \
+    windows/core/ttf_gdi.c \
     windows/core/icon.c \
     windows/core/theme.c \
     windows/core/wallpaper.c \

@@ -1347,6 +1347,7 @@ def build_integrated_fat32_disk(
             (repo_root / "assets" / "config", "CONFIG"),
             (repo_root / "assets" / "themes" / "colors", "PARAGON/THEMES/COLORS"),
             (repo_root / "assets" / "wallpapers", "PARAGON/WALLPAPERS"),
+            (repo_root / "assets" / "fonts", "FONTS"),
         ):
             if src_sub.is_dir():
                 _ensure_apex_subdir(dst_sub)

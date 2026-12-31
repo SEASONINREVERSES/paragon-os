@@ -297,6 +297,25 @@
       ],
       "delta_doc": "none (unmodified upstream SVG icon assets curated to <= 8 MiB with FAT32 symlink flattening)",
       "sha256": "bd41fad0135606ce0a00a395aaf88cb0a7989f998cfb44cd6e0b777fb75bf3d2"
+    },
+    {
+      "id": "dejavu-fonts-ttf",
+      "name": "DejaVu Fonts (TrueType Sans, Sans Bold, Sans Mono)",
+      "upstream": "https://dejavu-fonts.github.io/",
+      "license": "Bitstream-Vera AND Arev-Fonts (permissive)",
+      "status": "active",
+      "milestone": "WO-M74.4",
+      "local_paths": [
+        "assets/fonts/DejaVuSans.ttf",
+        "assets/fonts/DejaVuSans-Bold.ttf",
+        "assets/fonts/DejaVuSansMono.ttf"
+      ],
+      "sha256": {
+        "assets/fonts/DejaVuSans.ttf": "abdc775b21b1bc470d50c97e790d276f2054b7504e56e5bd3e64f48d68582322",
+        "assets/fonts/DejaVuSans-Bold.ttf": "0d977336a6d5fba34eab8e3199eb218327161b5143749f802982c2bc34df0c96",
+        "assets/fonts/DejaVuSansMono.ttf": "0f5db4f1749979d961019838b160bec74abdf7f9eca69553fe1aa856bbff49a4"
+      },
+      "target_dir": "\\APEX\\FONTS\\"
     }
   ],
   "candidates": [

@@ -374,6 +374,7 @@ typedef struct _APEX64_CREATE_PROC_OUT {
 #define SYSCALL64_GDI_CLIP_OP            0x101AU
 #define SYSCALL64_GDI_TEXT_EXTENT        0x101BU
 #define SYSCALL64_USER_SET_WND_POS       0x101CU
+#define SYSCALL64_GDI_FONT_OP            0x101DU
 
 /* Milestone 53: Live Networking & CSPRNG Syscall Table (0x2000..0x200A) */
 #define SYSCALL64_NET_SOCKET             0x2000U
@@ -502,6 +503,7 @@ NTSTATUS Sys64DispatchM69(uint64_t ordinal, uint64_t a0, uint64_t a1, uint64_t a
 #define APEX64_GDI_DC_BASE               0x6100ULL
 #define APEX64_GDI_BITMAP_BASE           0x6200ULL
 #define APEX64_GDI_RGN_BASE              0x6300ULL
+#define APEX64_GDI_FONT_BASE             0x6400ULL
 #define APEX64_GDI_STOCK_BASE            0x6F00ULL
 #define APEX64_GDI_DEFAULT_BITMAP        0x6F10ULL
 
@@ -514,6 +516,7 @@ NTSTATUS Sys64DispatchM69(uint64_t ordinal, uint64_t a0, uint64_t a1, uint64_t a
 #define APEX64_GDI_PROP_BK_COLOR         1ULL
 #define APEX64_GDI_PROP_BK_MODE          2ULL
 #define APEX64_GDI_PROP_SELECT_BRUSH     3ULL
+#define APEX64_GDI_PROP_TEXT_ALIGN       4ULL
 
 typedef struct _APEX64_CREATE_WND_REQ {
     uint64_t TitleAsciiPtr;

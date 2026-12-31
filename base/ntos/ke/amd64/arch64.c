@@ -16,6 +16,7 @@
 #include "apex_win32k.h"
 #include "apex_theme.h"
 #include "apex_font.h"
+#include "apex_ttf_gdi.h"
 #include "apex_ldr.h"
 #include "arch/amd64/apex_arch64.h"
 
@@ -1613,9 +1614,10 @@ void KiTrapHandler64(PKTRAP_FRAME64 frame) {
  * ========================================================================= */
 #define APEX64_MAX_GUI_WNDS        16U
 #define APEX64_MAX_GUI_BRUSHES     32U
-#define APEX64_MAX_GUI_DCS         32U
-#define APEX64_MAX_GUI_BITMAPS     16U
+#define APEX64_MAX_GUI_DCS         64U
+#define APEX64_MAX_GUI_BITMAPS     32U
 #define APEX64_MAX_GUI_RGNS        16U
+#define APEX64_MAX_GUI_FONTS       128U
 #define APEX64_GUI_MSG_CAP         64U
 #define APEX64_MAX_BMP_DIM         1024
 #define APEX64_MAX_BMP_BYTES       (4ULL * 1024ULL * 1024ULL)
@@ -1671,6 +1673,14 @@ typedef struct _GUI64_RGN {
     int32_t  Bottom;
 } GUI64_RGN;
 
+typedef struct _GUI64_FONT {
+    BOOLEAN          InUse;
+    uint32_t         OwnerProcIdx;
+    uint32_t         FaceIdx;
+    int32_t          PixelHeight;
+    APEX_GDI_LOGFONTW LogFont;
+} GUI64_FONT;
+
 typedef struct _GUI64_DC {
     BOOLEAN  InUse;
     BOOLEAN  IsPaintDc;
@@ -1682,8 +1692,10 @@ typedef struct _GUI64_DC {
     uint32_t TextColorArgb;
     uint32_t BkColorArgb;
     uint32_t BkMode; /* 1=TRANSPARENT, 2=OPAQUE */
+    uint32_t TextAlign;
     uint64_t SelectedBrush;
     uint64_t SelectedBitmap;
+    uint64_t SelectedFont;
     int32_t  ClipLeft;
     int32_t  ClipTop;
     int32_t  ClipRight;
@@ -1702,6 +1714,8 @@ static GUI64_BRUSH     g_GuiBrushes64[APEX64_MAX_GUI_BRUSHES];
 static GUI64_BITMAP    g_GuiBitmaps64[APEX64_MAX_GUI_BITMAPS];
 static GUI64_RGN       g_GuiRgns64[APEX64_MAX_GUI_RGNS];
 static GUI64_DC        g_GuiDcs64[APEX64_MAX_GUI_DCS];
+static GUI64_FONT      g_GuiFonts64[APEX64_MAX_GUI_FONTS];
+static uint8_t         g_FontIoScratch[16384];
 static GUI64_MSG_QUEUE g_GuiMsgQ64[MAX_USER_PROCS64];
 static HWND            g_GuiFocusHwnd64[MAX_USER_PROCS64];
 static uint32_t        g_LastGuiLeakWins64    = 0U;
@@ -1814,6 +1828,27 @@ static GUI64_RGN *gui64_find_rgn(uint32_t pidx, uint64_t hrgn) {
     GUI64_RGN *rg = &g_GuiRgns64[hrgn - APEX64_GDI_RGN_BASE];
     if (!rg->InUse || rg->OwnerProcIdx != pidx) return NULL;
     return rg;
+}
+
+static GUI64_FONT *gui64_find_font(uint32_t pidx, uint64_t hfont) {
+    if (hfont < APEX64_GDI_FONT_BASE || hfont >= APEX64_GDI_FONT_BASE + APEX64_MAX_GUI_FONTS) return NULL;
+    GUI64_FONT *fn = &g_GuiFonts64[hfont - APEX64_GDI_FONT_BASE];
+    if (!fn->InUse || fn->OwnerProcIdx != pidx) return NULL;
+    return fn;
+}
+
+static void gui64_dc_font_spec(uint32_t pidx, const GUI64_DC *dc, uint32_t *out_face, int32_t *out_px) {
+    uint32_t face = APEX_TTF_FACE_SANS_REGULAR;
+    int32_t  px   = 13;
+    if (dc && dc->SelectedFont != 0ULL) {
+        GUI64_FONT *fn = gui64_find_font(pidx, dc->SelectedFont);
+        if (fn) {
+            face = fn->FaceIdx;
+            px   = fn->PixelHeight;
+        }
+    }
+    if (out_face) *out_face = face;
+    if (out_px)   *out_px   = px;
 }
 
 static void gui64_dc_unselect_bitmap(uint32_t pidx, GUI64_DC *dc) {
@@ -2246,6 +2281,11 @@ static void gui64_cleanup_proc(uint32_t pidx) {
     for (uint32_t i = 0; i < APEX64_MAX_GUI_RGNS; ++i) {
         if (g_GuiRgns64[i].InUse && g_GuiRgns64[i].OwnerProcIdx == pidx) {
             g_GuiRgns64[i].InUse = FALSE;
+        }
+    }
+    for (uint32_t i = 0; i < APEX64_MAX_GUI_FONTS; ++i) {
+        if (g_GuiFonts64[i].InUse && g_GuiFonts64[i].OwnerProcIdx == pidx) {
+            g_GuiFonts64[i].InUse = FALSE;
         }
     }
     /* Metadata-only bitmap cleanup: CR3 has already switched away before teardown,
@@ -2849,6 +2889,12 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                 g_GuiWnds64[slot].ExStyle      = req.ExStyle;
                 Win32kSetWindowStyles(hw, (ULONG)req.Style, (ULONG)req.ExStyle);
                 Win32kSetWindowVisible(hw, g_GuiWnds64[slot].Visible);
+                if (req.X == 100 && req.Y == 80 && req.W == 520 && req.H == 340) {
+                    Hal64Puts("[WND_DBG] CW_USEDEFAULT title='");
+                    Hal64Puts(title_k);
+                    Hal64Puts("' vis=");
+                    Hal64Puts(g_GuiWnds64[slot].Visible ? "1\n" : "0\n");
+                }
                 uint64_t hw64 = (uint64_t)hw;
                 if (a1 != 0ULL && !gui64_copy_to_user(a1, &hw64, sizeof(hw64))) {
                     Win32kDestroyWindow(hw);
@@ -3031,17 +3077,24 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
             case SYSCALL64_USER_BEGIN_PAINT: {
                 /* a0=hwnd, a1=flags (bit0=is_paint_dc, bit1=erase_with_brush), a2=hbrush, a3=out_buf(uint64 hdc + int32 rc[4]) */
                 uint32_t pidx = gui64_cur_proc_idx();
+                BOOLEAN is_paint = ((a1 & 1ULL) != 0ULL) ? TRUE : FALSE;
                 HWND hw = (HWND)a0;
-                GUI64_WND *gw = gui64_find_wnd(pidx, hw);
-                if (!gw) return STATUS_INVALID_HANDLE;
+                GUI64_WND *gw = NULL;
                 LONG cx = 0, cy = 0, cw = 0, ch = 0;
-                if (!Win32kGetWindowClientRect(hw, &cx, &cy, &cw, &ch)) return STATUS_INVALID_HANDLE;
+                if (hw == 0 && !is_paint) {
+                    PVIDEO_MODE_INFO vm = VideoGetModeInfo();
+                    cw = (vm && vm->Width > 0U) ? (LONG)vm->Width : 1024;
+                    ch = (vm && vm->Height > 0U) ? (LONG)vm->Height : 768;
+                } else {
+                    gw = gui64_find_wnd(pidx, hw);
+                    if (!gw) return STATUS_INVALID_HANDLE;
+                    if (!Win32kGetWindowClientRect(hw, &cx, &cy, &cw, &ch)) return STATUS_INVALID_HANDLE;
+                }
                 uint32_t slot = APEX64_MAX_GUI_DCS;
                 for (uint32_t i = 0; i < APEX64_MAX_GUI_DCS; ++i) {
                     if (!g_GuiDcs64[i].InUse) { slot = i; break; }
                 }
                 if (slot == APEX64_MAX_GUI_DCS) return STATUS_NO_MEMORY;
-                BOOLEAN is_paint = ((a1 & 1ULL) != 0ULL) ? TRUE : FALSE;
                 g_GuiDcs64[slot].InUse          = TRUE;
                 g_GuiDcs64[slot].IsPaintDc      = is_paint;
                 g_GuiDcs64[slot].IsMemDc        = FALSE;
@@ -3052,8 +3105,10 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                 g_GuiDcs64[slot].TextColorArgb  = 0xFF000000U;
                 g_GuiDcs64[slot].BkColorArgb    = 0xFFFFFFFFU;
                 g_GuiDcs64[slot].BkMode         = 2U; /* OPAQUE */
+                g_GuiDcs64[slot].TextAlign      = 0U;
                 g_GuiDcs64[slot].SelectedBrush  = APEX64_GDI_STOCK_BASE; /* WHITE_BRUSH */
                 g_GuiDcs64[slot].SelectedBitmap = 0ULL;
+                g_GuiDcs64[slot].SelectedFont   = 0ULL;
                 g_GuiDcs64[slot].ClipLeft       = 0;
                 g_GuiDcs64[slot].ClipTop        = 0;
                 g_GuiDcs64[slot].ClipRight      = 0;
@@ -3121,9 +3176,15 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
             }
             case SYSCALL64_GDI_DELETE_OBJECT: {
                 uint32_t pidx = gui64_cur_proc_idx();
-                if ((a0 >= APEX64_GDI_STOCK_BASE && a0 <= APEX64_GDI_STOCK_BASE + 5ULL) ||
+                if ((a0 >= APEX64_GDI_STOCK_BASE && a0 <= APEX64_GDI_STOCK_BASE + 17ULL) ||
                     a0 == APEX64_GDI_DEFAULT_BITMAP) {
                     return STATUS_SUCCESS; /* Deleting stock object is a valid no-op in Win32 */
+                }
+                if (a0 >= APEX64_GDI_FONT_BASE && a0 < APEX64_GDI_FONT_BASE + APEX64_MAX_GUI_FONTS) {
+                    GUI64_FONT *fn = gui64_find_font(pidx, a0);
+                    if (!fn) return STATUS_INVALID_HANDLE;
+                    fn->InUse = FALSE;
+                    return STATUS_SUCCESS;
                 }
                 if (a0 >= APEX64_GDI_BRUSH_BASE && a0 < APEX64_GDI_BRUSH_BASE + APEX64_MAX_GUI_BRUSHES) {
                     GUI64_BRUSH *b = &g_GuiBrushes64[a0 - APEX64_GDI_BRUSH_BASE];
@@ -3259,12 +3320,25 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                             }
                             return STATUS_SUCCESS;
                         }
+                        if ((a2 >= APEX64_GDI_FONT_BASE && a2 < APEX64_GDI_FONT_BASE + APEX64_MAX_GUI_FONTS) ||
+                            (a2 >= APEX64_GDI_STOCK_BASE + 10ULL && a2 <= APEX64_GDI_STOCK_BASE + 17ULL)) {
+                            if (a2 >= APEX64_GDI_FONT_BASE && a2 < APEX64_GDI_FONT_BASE + APEX64_MAX_GUI_FONTS) {
+                                if (!gui64_find_font(pidx, a2)) return STATUS_INVALID_HANDLE;
+                            }
+                            prev = (dc->SelectedFont != 0ULL) ? dc->SelectedFont : (APEX64_GDI_STOCK_BASE + 17ULL);
+                            dc->SelectedFont = a2;
+                            break;
+                        }
                         uint32_t dummy = 0U;
                         if (!gui64_resolve_brush(pidx, a2, &dummy, NULL)) return STATUS_INVALID_HANDLE;
                         prev = dc->SelectedBrush;
                         dc->SelectedBrush = a2;
                         break;
                     }
+                    case APEX64_GDI_PROP_TEXT_ALIGN:
+                        prev = (uint64_t)dc->TextAlign;
+                        dc->TextAlign = (uint32_t)a2;
+                        break;
                     default:
                         return STATUS_INVALID_PARAMETER;
                 }
@@ -3427,8 +3501,10 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                 g_GuiDcs64[slot].TextColorArgb  = 0xFF000000U;
                 g_GuiDcs64[slot].BkColorArgb    = 0xFFFFFFFFU;
                 g_GuiDcs64[slot].BkMode         = 2U; /* OPAQUE */
+                g_GuiDcs64[slot].TextAlign      = 0U;
                 g_GuiDcs64[slot].SelectedBrush  = APEX64_GDI_STOCK_BASE;
                 g_GuiDcs64[slot].SelectedBitmap = APEX64_GDI_DEFAULT_BITMAP;
+                g_GuiDcs64[slot].SelectedFont   = 0ULL;
                 g_GuiDcs64[slot].ClipLeft       = 0;
                 g_GuiDcs64[slot].ClipTop        = 0;
                 g_GuiDcs64[slot].ClipRight      = 0;
@@ -3721,7 +3797,8 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
             }
             case SYSCALL64_GDI_TEXT_EXTENT: {
                 uint32_t pidx = gui64_cur_proc_idx();
-                if (!gui64_find_dc(pidx, a0)) return STATUS_INVALID_HANDLE;
+                GUI64_DC *dc = gui64_find_dc(pidx, a0);
+                if (!dc) return STATUS_INVALID_HANDLE;
                 SIZE_T len = (SIZE_T)a2;
                 if (len > 127U) len = 127U;
                 char ktext[128];
@@ -3731,10 +3808,280 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                     ktext[len] = '\0';
                 }
                 int32_t sz[2];
-                sz[0] = (len > 0U) ? (int32_t)EngMeasureTextWidth(ktext, ApexFontUiRegular) : 0;
-                sz[1] = (int32_t)EngGetFontLineHeight(ApexFontUiRegular);
+                if (TtfGdiHasFace(APEX_TTF_FACE_SANS_REGULAR)) {
+                    uint32_t face_idx = 0U;
+                    int32_t  px_h = 13;
+                    gui64_dc_font_spec(pidx, dc, &face_idx, &px_h);
+                    uint16_t u16[128];
+                    for (SIZE_T i = 0; i < len; ++i) u16[i] = (uint16_t)(uint8_t)ktext[i];
+                    APEX_GDI_TEXTMETRICW tm;
+                    TtfGdiFillTextMetrics(face_idx, px_h, &tm);
+                    sz[0] = (len > 0U) ? TtfGdiMeasureTextW(face_idx, px_h, u16, (uint32_t)len, FALSE) : 0;
+                    sz[1] = tm.tmHeight;
+                } else {
+                    sz[0] = (len > 0U) ? (int32_t)EngMeasureTextWidth(ktext, ApexFontUiRegular) : 0;
+                    sz[1] = (int32_t)EngGetFontLineHeight(ApexFontUiRegular);
+                }
                 if (!gui64_copy_to_user(a3, sz, sizeof(sz))) return STATUS_ACCESS_VIOLATION;
                 return STATUS_SUCCESS;
+            }
+            case SYSCALL64_GDI_FONT_OP: {
+                uint32_t pidx = gui64_cur_proc_idx();
+                switch (a0) {
+                    case APEX64_FONT_OP_CREATE: {
+                        APEX_GDI_LOGFONTW lf;
+                        if (a1 == 0ULL || a2 == 0ULL || !gui64_copy_from_user(a1, &lf, sizeof(lf))) {
+                            return STATUS_ACCESS_VIOLATION;
+                        }
+                        uint32_t slot = APEX64_MAX_GUI_FONTS;
+                        for (uint32_t i = 0; i < APEX64_MAX_GUI_FONTS; ++i) {
+                            if (!g_GuiFonts64[i].InUse) { slot = i; break; }
+                        }
+                        if (slot == APEX64_MAX_GUI_FONTS) return STATUS_NO_MEMORY;
+                        g_GuiFonts64[slot].InUse        = TRUE;
+                        g_GuiFonts64[slot].OwnerProcIdx = pidx;
+                        g_GuiFonts64[slot].FaceIdx      = TtfGdiMatchFace(&lf);
+                        g_GuiFonts64[slot].PixelHeight  = TtfGdiResolvePixelHeight(lf.lfHeight);
+                        g_GuiFonts64[slot].LogFont      = lf;
+                        uint64_t hf = APEX64_GDI_FONT_BASE + (uint64_t)slot;
+                        if (!gui64_copy_to_user(a2, &hf, sizeof(hf))) {
+                            g_GuiFonts64[slot].InUse = FALSE;
+                            return STATUS_ACCESS_VIOLATION;
+                        }
+                        return STATUS_SUCCESS;
+                    }
+                    case APEX64_FONT_OP_GET_OBJECT: {
+                        GUI64_FONT *fn = gui64_find_font(pidx, a1);
+                        if (!fn) return STATUS_INVALID_HANDLE;
+                        if (a2 == 0ULL || !gui64_copy_to_user(a2, &fn->LogFont, sizeof(fn->LogFont))) {
+                            return STATUS_ACCESS_VIOLATION;
+                        }
+                        return STATUS_SUCCESS;
+                    }
+                    case APEX64_FONT_OP_GET_TEXT_METRICS: {
+                        GUI64_DC *dc = gui64_find_dc(pidx, a1);
+                        uint32_t face = APEX_TTF_FACE_SANS_REGULAR;
+                        int32_t  px   = 13;
+                        if (dc) gui64_dc_font_spec(pidx, dc, &face, &px);
+                        APEX_GDI_TEXTMETRICW tm;
+                        TtfGdiFillTextMetrics(face, px, &tm);
+                        if (a2 == 0ULL || !gui64_copy_to_user(a2, &tm, sizeof(tm))) {
+                            return STATUS_ACCESS_VIOLATION;
+                        }
+                        return STATUS_SUCCESS;
+                    }
+                    case APEX64_FONT_OP_GET_OUTLINE_METRICS: {
+                        GUI64_DC *dc = gui64_find_dc(pidx, a1);
+                        uint32_t face = APEX_TTF_FACE_SANS_REGULAR;
+                        int32_t  px   = 13;
+                        if (dc) gui64_dc_font_spec(pidx, dc, &face, &px);
+                        APEX64_OUTLINE_TM_REQ req;
+                        if (a2 == 0ULL || !gui64_copy_from_user(a2, &req, sizeof(req))) {
+                            return STATUS_ACCESS_VIOLATION;
+                        }
+                        if (req.PotmPtr == 0ULL || req.CjCopy == 0U) {
+                            req.OutBytes = TtfGdiFillOutlineTextMetrics(face, px, 0U, NULL);
+                        } else {
+                            uint32_t cap = (req.CjCopy < 512U) ? req.CjCopy : 512U;
+                            uint32_t got = TtfGdiFillOutlineTextMetrics(face, px, cap, g_FontIoScratch);
+                            if (got > 0U && !gui64_copy_to_user(req.PotmPtr, g_FontIoScratch, got)) {
+                                return STATUS_ACCESS_VIOLATION;
+                            }
+                            req.OutBytes = got;
+                        }
+                        if (!gui64_copy_to_user(a2, &req, sizeof(req))) return STATUS_ACCESS_VIOLATION;
+                        return STATUS_SUCCESS;
+                    }
+                    case APEX64_FONT_OP_GET_FONT_DATA: {
+                        GUI64_DC *dc = gui64_find_dc(pidx, a1);
+                        uint32_t face = APEX_TTF_FACE_SANS_REGULAR;
+                        int32_t  px   = 13;
+                        if (dc) gui64_dc_font_spec(pidx, dc, &face, &px);
+                        APEX64_FONT_DATA_REQ req;
+                        if (a2 == 0ULL || !gui64_copy_from_user(a2, &req, sizeof(req))) {
+                            return STATUS_ACCESS_VIOLATION;
+                        }
+                        if (req.PvBuffer == 0ULL || req.CjBuffer == 0U) {
+                            req.OutBytes = TtfGdiGetFontData(face, req.DwTable, req.DwOffset, NULL, 0U);
+                        } else {
+                            uint32_t total = 0U;
+                            uint32_t rem = req.CjBuffer;
+                            uint32_t cur_off = req.DwOffset;
+                            uint64_t dst_va = req.PvBuffer;
+                            while (rem > 0U) {
+                                uint32_t chunk = (rem < (uint32_t)sizeof(g_FontIoScratch)) ? rem : (uint32_t)sizeof(g_FontIoScratch);
+                                uint32_t got = TtfGdiGetFontData(face, req.DwTable, cur_off, g_FontIoScratch, chunk);
+                                if (got == APEX_GDI_ERROR) {
+                                    total = APEX_GDI_ERROR;
+                                    break;
+                                }
+                                if (got == 0U) break;
+                                if (!gui64_copy_to_user(dst_va, g_FontIoScratch, got)) {
+                                    return STATUS_ACCESS_VIOLATION;
+                                }
+                                total   += got;
+                                cur_off += got;
+                                dst_va  += got;
+                                rem     -= got;
+                                if (got < chunk) break;
+                            }
+                            req.OutBytes = total;
+                        }
+                        if (!gui64_copy_to_user(a2, &req, sizeof(req))) return STATUS_ACCESS_VIOLATION;
+                        return STATUS_SUCCESS;
+                    }
+                    case APEX64_FONT_OP_GET_GLYPH_OUTLINE: {
+                        GUI64_DC *dc = gui64_find_dc(pidx, a1);
+                        uint32_t face = APEX_TTF_FACE_SANS_REGULAR;
+                        int32_t  px   = 13;
+                        if (dc) gui64_dc_font_spec(pidx, dc, &face, &px);
+                        APEX64_GLYPH_OUTLINE_REQ req;
+                        if (a2 == 0ULL || !gui64_copy_from_user(a2, &req, sizeof(req))) {
+                            return STATUS_ACCESS_VIOLATION;
+                        }
+                        APEX_GDI_GLYPHMETRICS gm;
+                        uint32_t cap = (req.PvBuffer != 0ULL && req.CjBuffer > 0U)
+                                           ? ((req.CjBuffer < (uint32_t)sizeof(g_FontIoScratch)) ? req.CjBuffer : (uint32_t)sizeof(g_FontIoScratch))
+                                           : 0U;
+                        uint32_t res = TtfGdiGetGlyphOutline(face, px, req.UChar, req.FuFormat, &gm,
+                                                             (cap > 0U) ? g_FontIoScratch : NULL, cap);
+                        if (req.LpgmPtr != 0ULL && res != APEX_GDI_ERROR) {
+                            if (!gui64_copy_to_user(req.LpgmPtr, &gm, sizeof(gm))) {
+                                return STATUS_ACCESS_VIOLATION;
+                            }
+                        }
+                        if (cap > 0U && res != APEX_GDI_ERROR && res > 0U) {
+                            if (!gui64_copy_to_user(req.PvBuffer, g_FontIoScratch, res)) {
+                                return STATUS_ACCESS_VIOLATION;
+                            }
+                        }
+                        req.OutBytes = res;
+                        if (!gui64_copy_to_user(a2, &req, sizeof(req))) return STATUS_ACCESS_VIOLATION;
+                        return STATUS_SUCCESS;
+                    }
+                    case APEX64_FONT_OP_GET_CHAR_ABC: {
+                        GUI64_DC *dc = gui64_find_dc(pidx, a1);
+                        uint32_t face = APEX_TTF_FACE_SANS_REGULAR;
+                        int32_t  px   = 13;
+                        if (dc) gui64_dc_font_spec(pidx, dc, &face, &px);
+                        APEX64_CHAR_ABC_REQ req;
+                        if (a2 == 0ULL || !gui64_copy_from_user(a2, &req, sizeof(req))) {
+                            return STATUS_ACCESS_VIOLATION;
+                        }
+                        if (req.LpAbcPtr == 0ULL || req.WLast < req.WFirst || (req.WLast - req.WFirst) > 1024U) {
+                            return STATUS_INVALID_PARAMETER;
+                        }
+                        uint32_t n = (req.WLast - req.WFirst) + 1U;
+                        for (uint32_t i = 0U; i < n; ++i) {
+                            APEX_GDI_ABC abc;
+                            TtfGdiGetCharAbc(face, px, req.WFirst + i, &abc);
+                            if (!gui64_copy_to_user(req.LpAbcPtr + (uint64_t)i * sizeof(abc), &abc, sizeof(abc))) {
+                                return STATUS_ACCESS_VIOLATION;
+                            }
+                        }
+                        return STATUS_SUCCESS;
+                    }
+                    case APEX64_FONT_OP_ENUM_INFO: {
+                        uint32_t idx = (uint32_t)a1;
+                        APEX64_ENUM_FONT_ENTRY entry;
+                        if (!TtfGdiGetEnumEntry(idx, &entry)) return STATUS_OBJECT_NAME_NOT_FOUND;
+                        if (a2 == 0ULL || !gui64_copy_to_user(a2, &entry, sizeof(entry))) {
+                            return STATUS_ACCESS_VIOLATION;
+                        }
+                        return STATUS_SUCCESS;
+                    }
+                    case APEX64_FONT_OP_GET_TEXT_FACE: {
+                        GUI64_DC *dc = gui64_find_dc(pidx, a1);
+                        uint32_t face = APEX_TTF_FACE_SANS_REGULAR;
+                        int32_t  px   = 13;
+                        if (dc) gui64_dc_font_spec(pidx, dc, &face, &px);
+                        uint16_t name_buf[32];
+                        uint32_t n = TtfGdiGetFaceNameW(face, name_buf, 32U);
+                        uint32_t cap = (uint32_t)a2;
+                        if (a3 != 0ULL && cap > 0U) {
+                            uint32_t copy_ch = (cap < n) ? cap : n;
+                            name_buf[copy_ch - 1U] = 0U;
+                            if (!gui64_copy_to_user(a3, name_buf, (SIZE_T)copy_ch * 2U)) {
+                                return STATUS_ACCESS_VIOLATION;
+                            }
+                            return (NTSTATUS)copy_ch;
+                        }
+                        return (NTSTATUS)n;
+                    }
+                    case APEX64_FONT_OP_EXT_TEXT_OUT: {
+                        GUI64_DC *dc = gui64_find_dc(pidx, a1);
+                        if (!dc) return STATUS_INVALID_HANDLE;
+                        APEX64_EXT_TEXT_OUT_REQ req;
+                        if (a2 == 0ULL || !gui64_copy_from_user(a2, &req, sizeof(req))) {
+                            return STATUS_ACCESS_VIOLATION;
+                        }
+                        uint32_t count = req.Count;
+                        if (count == 0U || req.StrPtr == 0ULL) return STATUS_SUCCESS;
+                        if (count > 256U) count = 256U;
+                        uint16_t u16[256];
+                        if (!gui64_copy_from_user(req.StrPtr, u16, (SIZE_T)count * 2U)) {
+                            return STATUS_ACCESS_VIOLATION;
+                        }
+                        int32_t ex0 = 0, ey0 = 0, ex1 = 0, ey1 = 0;
+                        LONG cx = 0, cy = 0;
+                        uint32_t ct = gui64_dc_effective_clip(pidx, dc, &ex0, &ey0, &ex1, &ey1, &cx, &cy);
+                        if (ct == APEX64_RGN_ERROR) return STATUS_INVALID_HANDLE;
+                        if (ct == APEX64_RGN_NULLREGION) return STATUS_SUCCESS;
+                        if ((req.Options & APEX_ETO_CLIPPED) != 0U) {
+                            if (req.Rc[0] > ex0) ex0 = req.Rc[0];
+                            if (req.Rc[1] > ey0) ey0 = req.Rc[1];
+                            if (req.Rc[2] < ex1) ex1 = req.Rc[2];
+                            if (req.Rc[3] < ey1) ey1 = req.Rc[3];
+                            if (ex0 >= ex1 || ey0 >= ey1) return STATUS_SUCCESS;
+                        }
+                        uint32_t face = APEX_TTF_FACE_SANS_REGULAR;
+                        int32_t  px   = 13;
+                        gui64_dc_font_spec(pidx, dc, &face, &px);
+                        uint32_t bg = (dc->BkMode == 2U) ? dc->BkColorArgb : 0U;
+                        BOOLEAN is_gid = ((req.Options & APEX_ETO_GLYPH_INDEX) != 0U) ? TRUE : FALSE;
+                        if (!dc->IsMemDc) {
+                            PVIDEO_MODE_INFO vm = VideoGetModeInfo();
+                            if (vm && vm->Framebuffer && TtfGdiHasFace(face)) {
+                                TtfGdiDrawTextToBuffer(vm->Framebuffer, (LONG)vm->Width, (LONG)vm->Height, FALSE,
+                                                       cx + (LONG)ex0, cy + (LONG)ey0,
+                                                       cx + (LONG)ex1, cy + (LONG)ey1,
+                                                       cx + (LONG)req.X, cy + (LONG)req.Y,
+                                                       dc->TextAlign, face, px, u16, count, is_gid,
+                                                       dc->TextColorArgb, bg);
+                            }
+                            return STATUS_SUCCESS;
+                        }
+                        GUI64_BITMAP *bm = gui64_find_bitmap(pidx, dc->SelectedBitmap);
+                        if (!bm) return STATUS_SUCCESS;
+                        SIZE_T byte_sz = (SIZE_T)bm->Width * (SIZE_T)bm->Height * 4U;
+                        volatile BOOLEAN ok = TRUE;
+                        APEX_TRY {
+                            ProbeForWrite((void *)(uintptr_t)bm->UserVa, byte_sz, 4U);
+                            if (TtfGdiHasFace(face)) {
+                                TtfGdiDrawTextToBuffer((uint32_t *)(uintptr_t)bm->UserVa,
+                                                       (LONG)bm->Width, (LONG)bm->Height, bm->BottomUp,
+                                                       (LONG)ex0, (LONG)ey0, (LONG)ex1, (LONG)ey1,
+                                                       (LONG)req.X, (LONG)req.Y, dc->TextAlign,
+                                                       face, px, u16, count, is_gid,
+                                                       dc->TextColorArgb, bg);
+                            } else {
+                                char ktext[257];
+                                for (uint32_t i = 0; i < count; ++i) ktext[i] = (u16[i] < 128U) ? (char)u16[i] : '?';
+                                ktext[count] = '\0';
+                                EngDrawTextToBufferClipped((uint32_t *)(uintptr_t)bm->UserVa,
+                                                           (LONG)bm->Width, (LONG)bm->Height, bm->BottomUp,
+                                                           (LONG)ex0, (LONG)ey0, (LONG)ex1, (LONG)ey1,
+                                                           (LONG)req.X, (LONG)req.Y, ktext, ApexFontUiRegular,
+                                                           dc->TextColorArgb, bg);
+                            }
+                        } APEX_EXCEPT(EXCEPTION_EXECUTE_HANDLER) {
+                            ok = FALSE;
+                        } APEX_END;
+                        return ok ? STATUS_SUCCESS : STATUS_ACCESS_VIOLATION;
+                    }
+                    default:
+                        return STATUS_INVALID_PARAMETER;
+                }
             }
             default:
                 return STATUS_INVALID_SYSTEM_SERVICE;
