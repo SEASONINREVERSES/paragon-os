@@ -3049,6 +3049,10 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                 gw->Visible = show;
                 Win32kSetWindowVisible(gw->Handle, show);
                 if (show) {
+                    LONG sx = 0, sy = 0, sw = 0, sh = 0;
+                    if (Win32kGetWindowOuterRect(gw->Handle, &sx, &sy, &sw, &sh) && sw == 520 && sh == 340) {
+                        Hal64Puts("[WND_DBG] SHOW_520x340\n");
+                    }
                     gw->NeedsPaint = TRUE;
                     PINPUT_STATE in = Ps2GetInputState();
                     int32_t ptx = in ? (int32_t)in->MouseX : 0;

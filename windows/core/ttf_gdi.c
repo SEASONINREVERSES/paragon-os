@@ -110,6 +110,8 @@ static const TTF_ENUM_SPEC g_EnumSpecs[] = {
 #define TTF_ENUM_SPEC_COUNT ((uint32_t)(sizeof(g_EnumSpecs) / sizeof(g_EnumSpecs[0])))
 
 static TTF_FACE     g_TtfFaces[APEX_TTF_FACE_COUNT];
+#define TTF_STATIC_FILE_CAP (800U * 1024U)
+static uint8_t g_TtfFileStore[APEX_TTF_FACE_COUNT][TTF_STATIC_FILE_CAP];
 #ifndef APEX_HOST_BUILD
 static BOOLEAN      g_TtfLoadAttempted = FALSE;
 #endif
@@ -337,12 +339,10 @@ void TtfGdiEnsureLoaded(void) {
         if (g_TtfFaces[i].Loaded) continue;
         uint8_t *buf = NULL;
         SIZE_T sz = 0U;
-        if (NT_SUCCESS(Fat32ReadWholeFile(kPaths[i], &buf, &sz)) && buf != NULL && sz >= 12U && sz <= 4U * 1024U * 1024U) {
-            if (TtfGdiLoadFaceFromMemory(i, buf, (uint32_t)sz)) {
-                g_TtfFaces[i].OwnedPool = TRUE;
-            } else {
-                ExFreePoolWithTag(buf, FAT_POOL_TAG);
-            }
+        if (NT_SUCCESS(Fat32ReadWholeFile(kPaths[i], &buf, &sz)) && buf != NULL && sz >= 12U && sz <= TTF_STATIC_FILE_CAP) {
+            ttf_copy(g_TtfFileStore[i], buf, (size_t)sz);
+            ExFreePoolWithTag(buf, FAT_POOL_TAG);
+            (void)TtfGdiLoadFaceFromMemory(i, g_TtfFileStore[i], (uint32_t)sz);
         } else if (buf != NULL) {
             ExFreePoolWithTag(buf, FAT_POOL_TAG);
         }
@@ -387,6 +387,12 @@ int32_t TtfGdiResolvePixelHeight(int32_t lf_height) {
     int32_t h = (lf_height < 0) ? -lf_height : lf_height;
     if (h == 0) h = 13;
     if (h < 6) h = 6;
+    if (h > 16384) h = 16384;
+    return h;
+}
+
+static int32_t ttf_resolve_raster_height(int32_t lf_height) {
+    int32_t h = TtfGdiResolvePixelHeight(lf_height);
     if (h > 96) h = 96;
     return h;
 }
@@ -760,8 +766,10 @@ static BOOLEAN ttf_rasterize_glyph(const TTF_FACE *f, uint16_t gid, int32_t px_h
 
     uint32_t bw = (uint32_t)(px1 - px0);
     uint32_t bh = (uint32_t)(py1 - py0);
-    if (bw > TTF_MAX_RASTER_W) bw = TTF_MAX_RASTER_W;
-    if (bh > TTF_MAX_RASTER_H) bh = TTF_MAX_RASTER_H;
+    if (cov16_out || px_height <= 96) {
+        if (bw > TTF_MAX_RASTER_W) bw = TTF_MAX_RASTER_W;
+        if (bh > TTF_MAX_RASTER_H) bh = TTF_MAX_RASTER_H;
+    }
 
     if (gm) {
         gm->gmBlackBoxX       = bw;
@@ -774,7 +782,7 @@ static BOOLEAN ttf_rasterize_glyph(const TTF_FACE *f, uint16_t gid, int32_t px_h
     if (out_w) *out_w = bw;
     if (out_h) *out_h = bh;
 
-    if (!cov16_out) return TRUE;
+    if (!cov16_out || px_height > 96) return TRUE;
 
     int32_t origin_x_sub = px0 * 64;
     for (uint32_t row = 0U; row < bh; ++row) {
@@ -1202,7 +1210,7 @@ void TtfGdiDrawTextToBuffer(uint32_t *buf, LONG bw, LONG bh, BOOLEAN bottom_up,
     const TTF_FACE *f = ttf_get_face(face_idx);
     if (!f) return;
 
-    px_height = TtfGdiResolvePixelHeight(px_height);
+    px_height = ttf_resolve_raster_height(px_height);
     if (clip_x0 < 0) clip_x0 = 0;
     if (clip_y0 < 0) clip_y0 = 0;
     if (clip_x1 > bw) clip_x1 = bw;
