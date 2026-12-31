@@ -629,8 +629,10 @@ public:
             shellLog(QStringLiteral("[PARAGONSHELL] MOUSE_CLICK=1 CURSOR=%1,%2").arg(cp.x).arg(cp.y));
         }
         if (msg->message == WM_CLOSE) {
-            shellLog(QStringLiteral("[PARAGONSHELL] CLEAN_EXIT=0"));
-            m_app.quit();
+            if (m_ciEscExit) {
+                shellLog(QStringLiteral("[PARAGONSHELL] CLEAN_EXIT=0"));
+                m_app.quit();
+            }
             return true;
         } else if (msg->message == WM_DISPLAYCHANGE) {
             int w = static_cast<int>(LOWORD(msg->lParam));

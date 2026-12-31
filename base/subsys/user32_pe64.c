@@ -1637,6 +1637,7 @@ int32_t ShowWindow(void *hwnd, int32_t nCmdShow) {
         return prev;
     }
     uint64_t vis = (nCmdShow == 0) ? 0ULL : 1ULL;
+    if (!vis && g_CaptureHwnd == ws->Hwnd) g_CaptureHwnd = 0ULL;
     if (vis) ws->NeedsPaint = 1U;
     (void)u32_syscall4(U32_SYSCALL_SHOW_WND, (uint64_t)(uintptr_t)hwnd, vis, 0ULL, 0ULL);
     if (ws->WndProc) {
@@ -1935,6 +1936,11 @@ int64_t DispatchMessageW(const MSG64 *lpMsg) {
                 } else if (cap->IsChild && cap->ParentHwnd == ws->Hwnd && cap->WndProc) {
                     return cap->WndProc((void *)(uintptr_t)cap->Hwnd, m, lpMsg->wParam,
                                         u32_pack_xy(mx - cap->X, my - cap->Y));
+                } else if (!cap->IsChild && cap->Hwnd != ws->Hwnd && cap->WndProc) {
+                    /* WO-M74.5: Redirect top-level SetCapture() mouse events (e.g. Qt5 QMenu
+                     * popups & submenus) to the capturing HWND in its client coordinates. */
+                    return cap->WndProc((void *)(uintptr_t)cap->Hwnd, m, lpMsg->wParam,
+                                        u32_pack_xy(lpMsg->pt.x - cap->X, lpMsg->pt.y - cap->Y));
                 }
             }
             U32_WND_SLOT *hit = u32_hit_test_child(ws->Hwnd, mx, my);

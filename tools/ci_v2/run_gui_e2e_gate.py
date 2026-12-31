@@ -487,14 +487,18 @@ class GuiE2ESession:
     def move_mouse(self, tx: int, ty: int, screen_w: int, screen_h: int) -> None:
         assert self.qmp and self.mouse
         if self.profile == "uefi-1024m-virtio":
-            ax = max(0, min(32767, int(tx * 32767 / max(screen_w - 1, 1))))
-            ay = max(0, min(32767, int(ty * 32767 / max(screen_h - 1, 1))))
-            self.qmp.execute("input-send-event", {"events": [
-                {"type": "abs", "data": {"axis": "x", "value": ax}},
-                {"type": "abs", "data": {"axis": "y", "value": ay}},
-            ]})
+            # Send a 2-step interpolated abs move so Qt5 QMenu receives Enter + MouseMove
+            for frac in (0.5, 1.0):
+                ix = int(self.mouse.x + (tx - self.mouse.x) * frac)
+                iy = int(self.mouse.y + (ty - self.mouse.y) * frac)
+                ax = max(0, min(32767, int(ix * 32767 / max(screen_w - 1, 1))))
+                ay = max(0, min(32767, int(iy * 32767 / max(screen_h - 1, 1))))
+                self.qmp.execute("input-send-event", {"events": [
+                    {"type": "abs", "data": {"axis": "x", "value": ax}},
+                    {"type": "abs", "data": {"axis": "y", "value": ay}},
+                ]})
+                time.sleep(0.05)
             self.mouse.x, self.mouse.y = tx, ty
-            time.sleep(0.08)
         else:
             self.mouse.move_to(tx, ty)
             time.sleep(0.08)
@@ -654,7 +658,7 @@ def run_profile(
             # Submenu opens to the right (x=123..360); 5th item (Appearance Settings) center is at y=h-48
             sess_a.move_mouse(210, h - 172, w, h)
             time.sleep(0.3)
-            sess_a.click_mouse(210, h - 48, w, h)
+            sess_a.click_mouse(210, h - 54, w, h)
             time.sleep(0.6)
 
             # Wait up to 15s for PARAGONSET launch
