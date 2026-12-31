@@ -2941,7 +2941,9 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                 }
                 if (VideoGetModeInfo()->HardwareBacked) {
                     Win32kCompositeDesktop();
-                    gui64_mark_all_visible_dirty(pidx);
+                    for (uint32_t op = 0; op < MAX_USER_PROCS64; ++op) {
+                        gui64_mark_all_visible_dirty(op);
+                    }
                 }
                 return STATUS_SUCCESS;
             }
@@ -3074,7 +3076,9 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                     }
                     if (was_vis && VideoGetModeInfo()->HardwareBacked) {
                         Win32kCompositeDesktop();
-                        gui64_mark_all_visible_dirty(pidx);
+                        for (uint32_t op = 0; op < MAX_USER_PROCS64; ++op) {
+                            gui64_mark_all_visible_dirty(op);
+                        }
                     }
                 }
                 return STATUS_SUCCESS;

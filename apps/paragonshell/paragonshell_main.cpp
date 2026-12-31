@@ -622,32 +622,11 @@ public:
             POINT cp = {0, 0};
             GetCursorPos(&cp);
             shellLog(QStringLiteral("[PARAGONSHELL] MOUSE_MOVE=1 CURSOR=%1,%2").arg(cp.x).arg(cp.y));
-        } else if (msg->message == WM_LBUTTONDOWN || msg->message == WM_LBUTTONUP) {
-            static int s_clickDbg = 0;
-            if (!m_loggedMouseClick && msg->message == WM_LBUTTONDOWN) {
-                m_loggedMouseClick = true;
-                POINT cp = {0, 0};
-                GetCursorPos(&cp);
-                shellLog(QStringLiteral("[PARAGONSHELL] MOUSE_CLICK=1 CURSOR=%1,%2").arg(cp.x).arg(cp.y));
-            }
-            if (s_clickDbg < 12) {
-                ++s_clickDbg;
-                RECT wr = {0, 0, 0, 0};
-                GetWindowRect(msg->hwnd, &wr);
-                HWND cap = GetCapture();
-                HWND wfp = WindowFromPoint(msg->pt);
-                int lx = static_cast<int>(static_cast<short>(LOWORD(msg->lParam)));
-                int ly = static_cast<int>(static_cast<short>(HIWORD(msg->lParam)));
-                shellLog(QStringLiteral("[PARAGONSHELL] MDBG#%1 msg=0x%2 hw=0x%3 cap=0x%4 wfp=0x%5 lp=%6,%7 pt=%8,%9 wr=%10,%11,%12,%13")
-                             .arg(s_clickDbg)
-                             .arg(msg->message, 0, 16)
-                             .arg(reinterpret_cast<quintptr>(msg->hwnd), 0, 16)
-                             .arg(reinterpret_cast<quintptr>(cap), 0, 16)
-                             .arg(reinterpret_cast<quintptr>(wfp), 0, 16)
-                             .arg(lx).arg(ly)
-                             .arg(msg->pt.x).arg(msg->pt.y)
-                             .arg(wr.left).arg(wr.top).arg(wr.right).arg(wr.bottom));
-            }
+        } else if (msg->message == WM_LBUTTONDOWN && !m_loggedMouseClick) {
+            m_loggedMouseClick = true;
+            POINT cp = {0, 0};
+            GetCursorPos(&cp);
+            shellLog(QStringLiteral("[PARAGONSHELL] MOUSE_CLICK=1 CURSOR=%1,%2").arg(cp.x).arg(cp.y));
         }
         if (msg->message == WM_CLOSE) {
             if (m_ciEscExit) {
