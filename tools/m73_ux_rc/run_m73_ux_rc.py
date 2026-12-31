@@ -498,10 +498,17 @@ def main() -> int:
     m_env = os.environ.copy()
     m_env["MTOOLS_SKIP_CHECK"] = "1"
     img_spec = f"{staged_disk}@@{m72q.PART_OFFSET}"
-    subprocess.run(["mmd", "-D", "o", "-i", img_spec, "::/APEX/FONTS"], env=m_env, check=True)
-    for ttf in ttf_files:
-        subprocess.run(["mcopy", "-o", "-i", img_spec, str(ttf), f"::/APEX/FONTS/{ttf.name}"], env=m_env, check=True)
-    print(f"[M73_UX_RC] Staged {len(ttf_files)} TrueType fonts into \\APEX\\FONTS\\", flush=True)
+    has_fonts = subprocess.run(
+        ["mdir", "-i", img_spec, "::/APEX/FONTS"],
+        env=m_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ).returncode == 0
+    if not has_fonts:
+        subprocess.run(["mmd", "-D", "o", "-i", img_spec, "::/APEX/FONTS"], env=m_env, check=True)
+        for ttf in ttf_files:
+            subprocess.run(["mcopy", "-o", "-i", img_spec, str(ttf), f"::/APEX/FONTS/{ttf.name}"], env=m_env, check=True)
+        print(f"[M73_UX_RC] Staged {len(ttf_files)} TrueType fonts into \\APEX\\FONTS\\", flush=True)
+    else:
+        print("[M73_UX_RC] \\APEX\\FONTS\\ already present in exact RC disk template (preserved)", flush=True)
 
     qemu_bin = shutil.which("qemu-system-x86_64") or "qemu-system-x86_64"
 
