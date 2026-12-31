@@ -107,7 +107,7 @@ def validate_release_payload_manifest(
         actual_disk = sorted(
             f
             for f in raw_upper
-            if f not in ("QT5", "CONFIG", "PARAGON") and f not in INTEGRATED_APEX_ROOT_FILES
+            if f not in ("QT5", "CONFIG", "PARAGON", "FONTS") and f not in INTEGRATED_APEX_ROOT_FILES
         )
     else:
         actual_disk = sorted(f.upper() for f in disk_filenames)

@@ -32,8 +32,7 @@
     "USER32.DLL",
     "WINLOGON.EXE",
     "WS2_32.DLL",
-    "XXD.EXE",
-    "FONTS"
+    "XXD.EXE"
   ],
   "release_bundle_files": [
     "COPYING.GPL-2.0",
