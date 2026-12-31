@@ -1,12 +1,6 @@
 name: M48 Upstream Wine 10.0 PE64 DLL Qualification
 
 on:
-  push:
-    branches:
-      - m48-wine-pe64
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 env:

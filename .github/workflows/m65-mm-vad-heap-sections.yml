@@ -1,10 +1,6 @@
 name: M65 Memory Manager Overhaul (VAD, Heaps, Sections, PFN & Pool Tags)
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

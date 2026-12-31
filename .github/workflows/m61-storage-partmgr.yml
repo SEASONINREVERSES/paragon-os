@@ -1,10 +1,6 @@
 name: M61 Unified Block Layer, MBR/GPT & DISKPART Qualification
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

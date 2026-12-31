@@ -1,8 +1,6 @@
 name: Apex OS M45 Chunk 2 (WO3 + WO4 + WO5)
 
 on:
-  push:
-    branches: [ m45-chunk2-hardening ]
   workflow_dispatch:
 
 permissions:

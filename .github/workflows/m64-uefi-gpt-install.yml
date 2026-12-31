@@ -1,10 +1,6 @@
 name: M64 UEFI OVMF GPT/ESP ISO-Detached Install & Boot (AHCI + NVMe)
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

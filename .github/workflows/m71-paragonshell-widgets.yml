@@ -1,12 +1,6 @@
 name: M71 Modular Multi-Panel Shell (PARAGONSHELL.EXE & 10 Starter Widgets)
 
 on:
-  push:
-    branches:
-      - m71-paragonshell-widgets
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:

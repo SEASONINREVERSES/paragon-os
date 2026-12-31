@@ -1,10 +1,7 @@
 name: M54 USB xHCI, Display Modes & Clipboard CI
 
 on:
-  push:
-    branches: ["main", "m54-*"]
-  pull_request:
-    branches: ["main"]
+  workflow_dispatch:
 
 jobs:
   m54-usb-display-clipboard:

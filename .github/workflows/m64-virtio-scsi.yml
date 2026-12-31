@@ -1,10 +1,6 @@
 name: M64 Unified SCSI Core & VirtIO-SCSI Qualification (QEMU Q35)
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

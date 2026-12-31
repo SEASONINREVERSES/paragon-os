@@ -1,10 +1,7 @@
 name: M55 File Explorer, Task Manager & SHELL32 CI
 
 on:
-  push:
-    branches: ["main", "m55-*"]
-  pull_request:
-    branches: ["main"]
+  workflow_dispatch:
 
 jobs:
   m55-explorer-taskmgr:

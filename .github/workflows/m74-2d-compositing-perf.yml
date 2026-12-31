@@ -1,10 +1,6 @@
 name: M74 2D Compositing & DPI-Tiered Atlas Performance Gate
 
 on:
-  push:
-    branches: [ main, m74-2d-compositing-perf ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

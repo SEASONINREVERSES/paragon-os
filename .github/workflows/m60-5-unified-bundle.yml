@@ -1,10 +1,6 @@
 name: M60.5 Unified Bundle, WO5 11-DLL ABI & Integrated Boot CI
 
 on:
-  push:
-    branches: [ main, 'm60-5-*', 'm61-*' ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

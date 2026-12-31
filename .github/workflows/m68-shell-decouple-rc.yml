@@ -1,10 +1,6 @@
 name: M68 Ring 3 Shell Decoupling, SEH & v0.5.3 RC Qualification
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

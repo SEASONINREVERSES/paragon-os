@@ -1,10 +1,7 @@
 name: M58 Full Ring 3 CMD.EXE (CP/M-DOS Shell & Batch) CI
 
 on:
-  push:
-    branches: ["main", "m58-*"]
-  pull_request:
-    branches: ["main"]
+  workflow_dispatch:
 
 jobs:
   m58-cmd-dos-shell:

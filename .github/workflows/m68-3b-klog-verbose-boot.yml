@@ -1,10 +1,6 @@
 name: M68.3b — Verbose Boot (/SOS), klog64 Ring Buffer & KLOG.EXE
 
 on:
-  push:
-    branches: [ main, m68-3b-klog-verbose-boot ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

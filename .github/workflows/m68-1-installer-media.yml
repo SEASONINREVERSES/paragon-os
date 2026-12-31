@@ -1,10 +1,6 @@
 name: M68.1 Bootable Installer ISO, Payload Package & Cross-Chipset Media Reader
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

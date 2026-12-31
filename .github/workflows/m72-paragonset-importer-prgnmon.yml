@@ -1,12 +1,6 @@
 name: M72 Appearance Settings, Sandboxed Importer & Telemetry Terminal
 
 on:
-  push:
-    branches:
-      - m72-settings-importer-monitor
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:

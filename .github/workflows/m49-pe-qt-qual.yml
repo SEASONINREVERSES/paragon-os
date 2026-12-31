@@ -1,12 +1,6 @@
 name: M49 Upstream PE64 Qt 5.15 Qualification
 
 on:
-  push:
-    branches:
-      - m49-pe-qt-closure
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:

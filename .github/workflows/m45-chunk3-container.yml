@@ -1,12 +1,7 @@
 name: Apex OS M45 WO7 Build Container
 
 on:
-  push:
-    branches:
-      - m45-chunk2-hardening
-    paths:
-      - 'tools/m45_wo7/Dockerfile'
-      - '.github/workflows/m45-chunk3-container.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read

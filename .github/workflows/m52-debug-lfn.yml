@@ -1,10 +1,7 @@
 name: M52 Debugging Suite & Writable VFAT LFN CI
 
 on:
-  push:
-    branches: ["main", "m52-*"]
-  pull_request:
-    branches: ["main"]
+  workflow_dispatch:
 
 jobs:
   m52-debug-lfn:

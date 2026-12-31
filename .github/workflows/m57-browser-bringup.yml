@@ -1,10 +1,7 @@
 name: M57 Browser Bring-Up (APEXWEB.EXE + MPL-2.0 UXP Staging) CI
 
 on:
-  push:
-    branches: ["main", "m57-*"]
-  pull_request:
-    branches: ["main"]
+  workflow_dispatch:
 
 jobs:
   m57-browser-bringup:

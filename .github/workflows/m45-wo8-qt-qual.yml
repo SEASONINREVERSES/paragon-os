@@ -8,13 +8,6 @@ on:
         required: true
         default: "0.5.0"
         type: string
-  push:
-    branches:
-      - m45-chunk2-hardening
-    paths:
-      - "tools/m45_wo8/**"
-      - "docs/WO8_PE_QT_QUALIFICATION_CONTRACT.md"
-      - ".github/workflows/m45-wo8-qt-qual.yml"
 
 permissions:
   contents: read

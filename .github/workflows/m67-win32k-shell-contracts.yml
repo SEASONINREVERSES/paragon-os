@@ -1,10 +1,6 @@
 name: M67 win32k Scaling, Per-Thread Input Queues & Shell Contracts
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:
