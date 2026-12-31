@@ -32,6 +32,7 @@
 #define G32_FONT_OP_ENUM_INFO          7ULL
 #define G32_FONT_OP_GET_TEXT_FACE      8ULL
 #define G32_FONT_OP_EXT_TEXT_OUT       9ULL
+#define G32_FONT_OP_GET_CHAR_WIDTH_I   10ULL
 #define G32_FONT_BASE                  0x6400ULL
 #define G32_FONT_LIMIT                 0x6480ULL
 
@@ -738,6 +739,13 @@ typedef struct _G32_EXT_TEXT_OUT_REQ {
     uint64_t StrPtr;
 } G32_EXT_TEXT_OUT_REQ;
 
+typedef struct _G32_CHAR_WIDTH_I_REQ {
+    uint32_t GiFirst;
+    uint32_t Cgi;
+    uint64_t PgiPtr;
+    uint64_t PiWidthsPtr;
+} G32_CHAR_WIDTH_I_REQ;
+
 typedef int32_t (__attribute__((ms_abi)) *G32_ENUMFONTPROCW)(
     const void *lpelfe, const void *lpntme, uint32_t FontType, intptr_t lParam);
 
@@ -1121,4 +1129,28 @@ __attribute__((ms_abi))
 int32_t SwapBuffers(void *hdc) {
     (void)hdc;
     return 0;
+}
+
+__attribute__((ms_abi))
+int32_t GetCharWidthI(void *hdc, uint32_t giFirst, uint32_t cgi,
+                      const uint16_t *pgi, int32_t *piWidths) {
+    if (!hdc || !piWidths) return 0;
+    if (cgi == 0U) return 1;
+    if (cgi > 65535U) return 0;
+    uint32_t done = 0U;
+    while (done < cgi) {
+        uint32_t chunk = cgi - done;
+        if (chunk > 256U) chunk = 256U;
+        G32_CHAR_WIDTH_I_REQ req;
+        req.GiFirst     = giFirst + done;
+        req.Cgi         = chunk;
+        req.PgiPtr      = pgi ? (uint64_t)(uintptr_t)&pgi[done] : 0ULL;
+        req.PiWidthsPtr = (uint64_t)(uintptr_t)&piWidths[done];
+        int32_t st = g32_syscall4(G32_SYSCALL_FONT_OP, G32_FONT_OP_GET_CHAR_WIDTH_I,
+                                  (uint64_t)(uintptr_t)hdc,
+                                  (uint64_t)(uintptr_t)&req, 0ULL);
+        if (st < 0) return 0;
+        done += chunk;
+    }
+    return 1;
 }

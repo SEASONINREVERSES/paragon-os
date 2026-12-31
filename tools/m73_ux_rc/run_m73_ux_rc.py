@@ -93,25 +93,34 @@ def analyze_text_strokes(
     text_rows = 0
     total_transitions = 0
     max_row_transitions = 0
+    max_row_span_px = 0
     for y in range(y0, y1):
         row_off = y * w * 3
         prev_lum = -1
         row_trans = 0
+        first_tx = -1
+        last_tx = -1
         for x in range(x0, x1):
             o = row_off + x * 3
             lum = (rgb[o] * 77 + rgb[o + 1] * 150 + rgb[o + 2] * 29) >> 8
             if prev_lum >= 0 and abs(lum - prev_lum) >= lum_thresh:
                 row_trans += 1
+                if first_tx < 0:
+                    first_tx = x
+                last_tx = x
             prev_lum = lum
         if row_trans >= min_row_transitions:
             text_rows += 1
             total_transitions += row_trans
+            if first_tx >= 0 and (last_tx - first_tx) > max_row_span_px:
+                max_row_span_px = last_tx - first_tx
         if row_trans > max_row_transitions:
             max_row_transitions = row_trans
     return {
         "text_rows": text_rows,
         "total_transitions": total_transitions,
         "max_row_transitions": max_row_transitions,
+        "max_row_span_px": max_row_span_px,
     }
 
 
@@ -149,10 +158,10 @@ def verify_wo_m74_4_screenshots(mode: str, out_dir: Path) -> dict[str, object]:
     results["shell_panel_launcher"] = launcher_m
     results["shell_panel_clock"] = clock_m
     results["shell_navy_rect"] = shell_navy
-    if launcher_m["text_rows"] < 4 or launcher_m["total_transitions"] < 30:
-        errors.append(f"[{mode}] PARAGONSHELL panel launcher region appears blank: {launcher_m}")
-    if clock_m["text_rows"] < 4 or clock_m["total_transitions"] < 30:
-        errors.append(f"[{mode}] PARAGONSHELL panel clock region appears blank: {clock_m}")
+    if launcher_m["text_rows"] < 4 or launcher_m["total_transitions"] < 30 or launcher_m["max_row_span_px"] < 35:
+        errors.append(f"[{mode}] PARAGONSHELL panel launcher text blank or zero-advance stacked: {launcher_m}")
+    if clock_m["text_rows"] < 4 or clock_m["total_transitions"] < 30 or clock_m["max_row_span_px"] < 20:
+        errors.append(f"[{mode}] PARAGONSHELL panel clock text blank or zero-advance stacked: {clock_m}")
     if shell_navy["navy_ratio"] >= 0.85:
         errors.append(f"[{mode}] PARAGONSHELL has solid #0F172A 520x340 mystery rectangle: {shell_navy}")
 
@@ -164,10 +173,10 @@ def verify_wo_m74_4_screenshots(mode: str, out_dir: Path) -> dict[str, object]:
     results["live_panel_launcher"] = live_launcher
     results["live_panel_clock"] = live_clock
     results["live_navy_rect"] = live_navy
-    if live_launcher["text_rows"] < 4 or live_launcher["total_transitions"] < 30:
-        errors.append(f"[{mode}] Live-boot PARAGONSHELL launcher region appears blank: {live_launcher}")
-    if live_clock["text_rows"] < 4 or live_clock["total_transitions"] < 30:
-        errors.append(f"[{mode}] Live-boot PARAGONSHELL clock region appears blank: {live_clock}")
+    if live_launcher["text_rows"] < 4 or live_launcher["total_transitions"] < 30 or live_launcher["max_row_span_px"] < 35:
+        errors.append(f"[{mode}] Live-boot PARAGONSHELL launcher text blank or zero-advance stacked: {live_launcher}")
+    if live_clock["text_rows"] < 4 or live_clock["total_transitions"] < 30 or live_clock["max_row_span_px"] < 20:
+        errors.append(f"[{mode}] Live-boot PARAGONSHELL clock text blank or zero-advance stacked: {live_clock}")
     if live_navy["navy_ratio"] >= 0.85:
         errors.append(f"[{mode}] Live-boot desktop has solid #0F172A 520x340 mystery rectangle: {live_navy}")
 
@@ -176,8 +185,8 @@ def verify_wo_m74_4_screenshots(mode: str, out_dir: Path) -> dict[str, object]:
     # PARAGONSET tab bar & controls across window interior
     pset_text = analyze_text_strokes(pw, ph, prgb, 20, 40, pw - 20, ph - 40, min_row_transitions=10)
     results["paragonset_text"] = pset_text
-    if pset_text["text_rows"] < 20 or pset_text["total_transitions"] < 250:
-        errors.append(f"[{mode}] PARAGONSET UI text regions appear blank: {pset_text}")
+    if pset_text["text_rows"] < 20 or pset_text["total_transitions"] < 250 or pset_text["max_row_span_px"] < 120:
+        errors.append(f"[{mode}] PARAGONSET UI text blank or zero-advance stacked: {pset_text}")
 
     print(f"[WO-M74.4_PIXEL_GATE] [{mode}] {json.dumps(results)}", flush=True)
     if errors:

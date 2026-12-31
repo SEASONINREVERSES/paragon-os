@@ -1122,6 +1122,16 @@ BOOLEAN TtfGdiGetCharAbc(uint32_t face_idx, int32_t px_height,
     return TRUE;
 }
 
+int32_t TtfGdiGetGlyphAdvance(uint32_t face_idx, int32_t px_height, uint16_t gid) {
+    const TTF_FACE *f = ttf_get_face(face_idx);
+    px_height = TtfGdiResolvePixelHeight(px_height);
+    if (!f) return (px_height + 1) / 2;
+    uint16_t adv_fu = 0U;
+    int16_t  lsb_fu = 0;
+    ttf_get_hmetrics(f, gid, &adv_fu, &lsb_fu);
+    return scale_funits_round((int32_t)adv_fu, px_height, f->UnitsPerEm);
+}
+
 uint32_t TtfGdiGetEnumCount(void) {
     return TTF_ENUM_SPEC_COUNT;
 }

@@ -2889,12 +2889,6 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                 g_GuiWnds64[slot].ExStyle      = req.ExStyle;
                 Win32kSetWindowStyles(hw, (ULONG)req.Style, (ULONG)req.ExStyle);
                 Win32kSetWindowVisible(hw, g_GuiWnds64[slot].Visible);
-                if (req.X == 100 && req.Y == 80 && req.W == 520 && req.H == 340) {
-                    Hal64Puts("[WND_DBG] CW_USEDEFAULT title='");
-                    Hal64Puts(title_k);
-                    Hal64Puts("' vis=");
-                    Hal64Puts(g_GuiWnds64[slot].Visible ? "1\n" : "0\n");
-                }
                 uint64_t hw64 = (uint64_t)hw;
                 if (a1 != 0ULL && !gui64_copy_to_user(a1, &hw64, sizeof(hw64))) {
                     Win32kDestroyWindow(hw);
@@ -3049,10 +3043,6 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                 gw->Visible = show;
                 Win32kSetWindowVisible(gw->Handle, show);
                 if (show) {
-                    LONG sx = 0, sy = 0, sw = 0, sh = 0;
-                    if (Win32kGetWindowOuterRect(gw->Handle, &sx, &sy, &sw, &sh) && sw == 520 && sh == 340) {
-                        Hal64Puts("[WND_DBG] SHOW_520x340\n");
-                    }
                     gw->NeedsPaint = TRUE;
                     PINPUT_STATE in = Ps2GetInputState();
                     int32_t ptx = in ? (int32_t)in->MouseX : 0;
@@ -3980,6 +3970,32 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                             APEX_GDI_ABC abc;
                             TtfGdiGetCharAbc(face, px, req.WFirst + i, &abc);
                             if (!gui64_copy_to_user(req.LpAbcPtr + (uint64_t)i * sizeof(abc), &abc, sizeof(abc))) {
+                                return STATUS_ACCESS_VIOLATION;
+                            }
+                        }
+                        return STATUS_SUCCESS;
+                    }
+                    case APEX64_FONT_OP_GET_CHAR_WIDTH_I: {
+                        GUI64_DC *dc = gui64_find_dc(pidx, a1);
+                        uint32_t face = APEX_TTF_FACE_SANS_REGULAR;
+                        int32_t  px   = 13;
+                        if (dc) gui64_dc_font_spec(pidx, dc, &face, &px);
+                        APEX64_CHAR_WIDTH_I_REQ req;
+                        if (a2 == 0ULL || !gui64_copy_from_user(a2, &req, sizeof(req))) {
+                            return STATUS_ACCESS_VIOLATION;
+                        }
+                        if (req.PiWidthsPtr == 0ULL || req.Cgi > 1024U) {
+                            return STATUS_INVALID_PARAMETER;
+                        }
+                        for (uint32_t i = 0U; i < req.Cgi; ++i) {
+                            uint16_t gid = (uint16_t)(req.GiFirst + i);
+                            if (req.PgiPtr != 0ULL) {
+                                if (!gui64_copy_from_user(req.PgiPtr + (uint64_t)i * sizeof(uint16_t), &gid, sizeof(gid))) {
+                                    return STATUS_ACCESS_VIOLATION;
+                                }
+                            }
+                            int32_t w = TtfGdiGetGlyphAdvance(face, px, gid);
+                            if (!gui64_copy_to_user(req.PiWidthsPtr + (uint64_t)i * sizeof(int32_t), &w, sizeof(w))) {
                                 return STATUS_ACCESS_VIOLATION;
                             }
                         }

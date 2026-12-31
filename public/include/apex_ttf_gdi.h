@@ -39,6 +39,7 @@ typedef size_t SIZE_T;
 #define APEX64_FONT_OP_ENUM_INFO           7ULL
 #define APEX64_FONT_OP_GET_TEXT_FACE       8ULL
 #define APEX64_FONT_OP_EXT_TEXT_OUT        9ULL
+#define APEX64_FONT_OP_GET_CHAR_WIDTH_I    10ULL
 
 /* GGO_* flags for GetGlyphOutlineW */
 #define APEX_GGO_METRICS        0x0000U
@@ -268,6 +269,13 @@ typedef struct _APEX64_EXT_TEXT_OUT_REQ {
     uint64_t StrPtr;
 } APEX64_EXT_TEXT_OUT_REQ;
 
+typedef struct _APEX64_CHAR_WIDTH_I_REQ {
+    uint32_t GiFirst;
+    uint32_t Cgi;
+    uint64_t PgiPtr;
+    uint64_t PiWidthsPtr;
+} APEX64_CHAR_WIDTH_I_REQ;
+
 /* Kernel TrueType GDI Face IDs */
 #define APEX_TTF_FACE_SANS_REGULAR 0U
 #define APEX_TTF_FACE_SANS_BOLD    1U
@@ -293,6 +301,8 @@ uint32_t TtfGdiGetGlyphOutline(uint32_t face_idx, int32_t px_height,
                                uint8_t *out_buf, uint32_t cj_buf);
 BOOLEAN  TtfGdiGetCharAbc(uint32_t face_idx, int32_t px_height,
                           uint32_t codepoint, APEX_GDI_ABC *abc);
+int32_t  TtfGdiGetGlyphAdvance(uint32_t face_idx, int32_t px_height,
+                               uint16_t gid);
 uint32_t TtfGdiGetEnumCount(void);
 BOOLEAN  TtfGdiGetEnumEntry(uint32_t index, APEX64_ENUM_FONT_ENTRY *out_entry);
 uint32_t TtfGdiGetFaceNameW(uint32_t face_idx, uint16_t *out_name, uint32_t cap_chars);
