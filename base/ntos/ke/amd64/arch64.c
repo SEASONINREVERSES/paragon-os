@@ -14,6 +14,7 @@
 #include "apex_iso9660.h"
 #include "apex_cm.h"
 #include "apex_win32k.h"
+#include "apex_usb.h"
 #include "apex_theme.h"
 #include "apex_font.h"
 #include "apex_ttf_gdi.h"
@@ -2099,6 +2100,9 @@ static BOOLEAN gui64_drain_ps2_input_locked(uint32_t pidx, BOOLEAN *out_moved,
     LONG last_mx = g_LastDrainedMouseX;
     LONG last_my = g_LastDrainedMouseY;
     if (pidx >= MAX_USER_PROCS64) return FALSE;
+
+    /* Poll xHCI USB HID (tablet/mouse/keyboard) into the unified input queue */
+    UsbPollHid();
 
     /* Drain PS/2 mouse & keyboard events in strict IRQ sequence order so both
      * click-then-type (focus change before key) and type-then-click stay ordered. */

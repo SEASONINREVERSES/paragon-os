@@ -886,6 +886,14 @@ void UsbPollHid(void) {
                     }
                 }
             }
+            if (d->Active && d->HidBufVa && !d->HidArmed &&
+                (s->Kind == UsbDevHidKeyboard || s->Kind == UsbDevHidMouse)) {
+                uint32_t rlen = (s->Kind == UsbDevHidKeyboard) ? 8U : (d->IsTablet ? 6U : 4U);
+                xhci_ring_enq(&d->EpInRing, d->HidBufPhys, rlen,
+                              XHCI_TRB_TYPE(XHCI_TRB_NORMAL) | XHCI_TRB_IOC | XHCI_TRB_ISP);
+                g_XhciDb[d->SlotId] = (uint32_t)d->EpInDci;
+                d->HidArmed = TRUE;
+            }
             break;
         }
     }

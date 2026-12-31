@@ -328,6 +328,11 @@ public:
     }
 
 protected:
+    void closeEvent(QCloseEvent *ev) override {
+        /* Shell panels must not be killed by stray Alt+F4 */
+        ev->ignore();
+    }
+
     /* Built-in 9-slice panel chrome (zero KSvg / Plasma themes required) */
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
@@ -1178,6 +1183,7 @@ int main(int argc, char **argv) {
     QCoreApplication::addLibraryPath(QStringLiteral("C:/APEX/QT5"));
     QCoreApplication::addLibraryPath(QStringLiteral("C:/APEX/QT5/styles"));
     QApplication app(argc, argv);
+    app.setQuitOnLastWindowClosed(false);
     QString appDir = QCoreApplication::applicationDirPath();
     QCoreApplication::addLibraryPath(appDir);
     QCoreApplication::addLibraryPath(appDir + QStringLiteral("/QT5"));
