@@ -300,22 +300,33 @@
     },
     {
       "id": "dejavu-fonts-ttf",
-      "name": "DejaVu Fonts (TrueType Sans, Sans Bold, Sans Mono)",
-      "upstream": "https://dejavu-fonts.github.io/",
-      "license": "Bitstream-Vera AND Arev-Fonts (permissive)",
-      "status": "active",
-      "milestone": "WO-M74.4",
-      "local_paths": [
+      "name": "DejaVu Fonts 2.37 (TrueType Sans, Sans Bold, Sans Mono)",
+      "target_milestone": "WO-M74.4",
+      "upstream_repo": "https://github.com/dejavu-fonts/dejavu-fonts",
+      "revision": "version_2_37",
+      "version_tag": "version_2_37",
+      "upstream_paths": [
         "assets/fonts/DejaVuSans.ttf",
         "assets/fonts/DejaVuSans-Bold.ttf",
         "assets/fonts/DejaVuSansMono.ttf"
       ],
-      "sha256": {
+      "original_provenance": "DejaVu Fonts Project / Bitstream Inc. (Vera) / Tavmjong Bah (Arev)",
+      "license_spdx": "Bitstream-Vera",
+      "license_audit_status": "VERIFIED",
+      "decision": "import",
+      "imported": true,
+      "modified": false,
+      "distribution_obligation": "Retain Bitstream Vera / Arev / DejaVu copyright and permissive license notice in THIRD_PARTY_LICENSES.md; unmodified TTF files staged under \\APEX\\FONTS\\.",
+      "notice_files": [
+        "THIRD_PARTY_LICENSES.md"
+      ],
+      "delta_doc": "none (unmodified upstream TrueType font files)",
+      "sha256": "8a3295e8809e48f058d046cf6b9a00597d710a81b7195937c103b76f1e595148",
+      "file_sha256": {
         "assets/fonts/DejaVuSans.ttf": "abdc775b21b1bc470d50c97e790d276f2054b7504e56e5bd3e64f48d68582322",
         "assets/fonts/DejaVuSans-Bold.ttf": "0d977336a6d5fba34eab8e3199eb218327161b5143749f802982c2bc34df0c96",
         "assets/fonts/DejaVuSansMono.ttf": "0f5db4f1749979d961019838b160bec74abdf7f9eca69553fe1aa856bbff49a4"
-      },
-      "target_dir": "\\APEX\\FONTS\\"
+      }
     }
   ],
   "candidates": [
