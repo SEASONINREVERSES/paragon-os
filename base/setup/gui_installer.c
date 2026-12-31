@@ -1194,6 +1194,7 @@ typedef enum _M68_WIZ_PAGE {
 
 typedef struct _M68_WIZ_STATE {
     BOOLEAN                    IsUefi;
+    BOOLEAN                    SelectedUefi;
     M68_WIZ_PAGE               Page;
     M68_INSTALL_DISK_CANDIDATE Disks[APEX_BLK_MAX_DISKS];
     uint32_t                   DiskCount;
@@ -1380,21 +1381,41 @@ static void m68_wiz_render(M68_WIZ_STATE *st, LONG mx, LONG my) {
         m68_wiz_draw_btn(bx + 124, btn_y, 110, 34, "Cancel", FALSE, st->FocusIdx == 2U, TRUE);
         m68_wiz_draw_btn(bx + bw - 130, btn_y, 130, 34, "Next", TRUE, st->FocusIdx == 0U, can_next);
     } else if (st->Page == M68_WIZ_PARTITION) {
-        EngDrawText(bx, by, "Partition & Boot Mode Review", 0xFFF8FAFCU, 0);
-        EngFillRect(bx, by + 44, bw, 170, 0xFF1E293BU);
-        EngDrawRect(bx, by + 44, bw, 170, 0xFF334155U);
-        if (st->IsUefi) {
-            EngDrawText(bx + 14, by + 64, "Boot Mode: UEFI x86_64 (OVMF / GOP)", 0xFF38BDF8U, 0);
-            EngDrawText(bx + 14, by + 92, "Partition Table: GPT (GUID Partition Table)", 0xFFF8FAFCU, 0);
-            EngDrawText(bx + 14, by + 118, "  Part 1: 64 MiB FAT32 EFI System Partition (ESP)", 0xFFCBD5E1U, 0);
-            EngDrawText(bx + 14, by + 144, "  Part 2: Remainder FAT32 LFN System Volume (C:\\)", 0xFFCBD5E1U, 0);
+        EngDrawText(bx, by, "Boot Mode & Partition Table", 0xFFF8FAFCU, 0);
+        EngDrawText(bx, by + 22,
+                    st->IsUefi ? "Detected Firmware: UEFI x86_64 (GPT recommended)"
+                               : "Detected Firmware: Legacy BIOS (MBR recommended)",
+                    0xFF94A3B8U, 0);
+
+        /* Interactive Boot Mode cards (click or press B / Left / Right to toggle) */
+        LONG card_w = (bw - 12) / 2;
+        LONG card_y = by + 44;
+        LONG card_h = 84;
+        BOOLEAN bios_sel = !st->SelectedUefi;
+        BOOLEAN uefi_sel = st->SelectedUefi;
+
+        EngFillRect(bx, card_y, card_w, card_h, bios_sel ? 0xFF1D4ED8U : 0xFF1E293BU);
+        EngDrawRect(bx, card_y, card_w, card_h, bios_sel ? 0xFF38BDF8U : 0xFF475569U);
+        EngDrawText(bx + 10, card_y + 12, bios_sel ? "[X] Legacy BIOS (MBR)" : "[ ] Legacy BIOS (MBR)", 0xFFF8FAFCU, 0);
+        EngDrawText(bx + 10, card_y + 36, "GRUB 2.14 + Active Part 1", 0xFFCBD5E1U, 0);
+        EngDrawText(bx + 10, card_y + 56, "FAT32 LFN System (C:\\)", 0xFF94A3B8U, 0);
+
+        LONG uefi_x = bx + card_w + 12;
+        EngFillRect(uefi_x, card_y, card_w, card_h, uefi_sel ? 0xFF1D4ED8U : 0xFF1E293BU);
+        EngDrawRect(uefi_x, card_y, card_w, card_h, uefi_sel ? 0xFF38BDF8U : 0xFF475569U);
+        EngDrawText(uefi_x + 10, card_y + 12, uefi_sel ? "[X] UEFI x86_64 (GPT)" : "[ ] UEFI x86_64 (GPT)", 0xFFF8FAFCU, 0);
+        EngDrawText(uefi_x + 10, card_y + 36, "64 MiB FAT32 ESP + GPT", 0xFFCBD5E1U, 0);
+        EngDrawText(uefi_x + 10, card_y + 56, "FAT32 LFN System (C:\\)", 0xFF94A3B8U, 0);
+
+        EngFillRect(bx, by + 140, bw, 74, 0xFF1E293BU);
+        EngDrawRect(bx, by + 140, bw, 74, 0xFF334155U);
+        if (st->SelectedUefi != st->IsUefi) {
+            EngDrawText(bx + 12, by + 152, "Note: Selected mode differs from current firmware.", 0xFFFBBF24U, 0);
         } else {
-            EngDrawText(bx + 14, by + 64, "Boot Mode: Legacy BIOS (MBR + GRUB 2.14)", 0xFF38BDF8U, 0);
-            EngDrawText(bx + 14, by + 92, "Partition Table: MBR (Active Partition 1)", 0xFFF8FAFCU, 0);
-            EngDrawText(bx + 14, by + 118, "  LBA 0..2047: GRUB boot.img + core.img", 0xFFCBD5E1U, 0);
-            EngDrawText(bx + 14, by + 144, "  Part 1: FAT32 LFN System Volume (C:\\)", 0xFFCBD5E1U, 0);
+            EngDrawText(bx + 12, by + 152, "Matches detected firmware (recommended).", 0xFF4ADE80U, 0);
         }
-        EngDrawText(bx + 14, by + 178, "Filesystem: FAT32 LFN (exFAT disabled)", 0xFF94A3B8U, 0);
+        EngDrawText(bx + 12, by + 176, "Click a mode or press B / Left / Right to switch.", 0xFF94A3B8U, 0);
+        EngDrawText(bx + 12, by + 194, "Filesystem: FAT32 LFN (exFAT disabled)", 0xFF94A3B8U, 0);
 
         m68_wiz_draw_btn(bx, btn_y, 110, 34, "Back", FALSE, st->FocusIdx == 1U, TRUE);
         m68_wiz_draw_btn(bx + 124, btn_y, 110, 34, "Cancel", FALSE, st->FocusIdx == 2U, TRUE);
@@ -1524,6 +1545,7 @@ BOOLEAN M68GuiInstallerRun(BOOLEAN is_uefi) {
     M68_WIZ_STATE st;
     for (SIZE_T i = 0U; i < sizeof(st); ++i) ((uint8_t *)&st)[i] = 0U;
     st.IsUefi = is_uefi;
+    st.SelectedUefi = is_uefi;
     st.Page = M68_WIZ_WELCOME;
     st.SelectedDisk = -1;
     st.DiskCount = M68InstallEnumerateDisks(M68_INST_MIN_BASE_MIB * 1024ULL * 1024ULL,
@@ -1559,7 +1581,7 @@ BOOLEAN M68GuiInstallerRun(BOOLEAN is_uefi) {
                 M68_INSTALL_OPTIONS opts;
                 for (SIZE_T i = 0U; i < sizeof(opts); ++i) ((uint8_t *)&opts)[i] = 0U;
                 opts.TargetDiskId   = (st.SelectedDisk >= 0) ? st.Disks[st.SelectedDisk].DiskId : 0U;
-                opts.Mode           = st.IsUefi ? M68_INSTALL_MODE_UEFI_GPT : M68_INSTALL_MODE_BIOS_MBR;
+                opts.Mode           = st.SelectedUefi ? M68_INSTALL_MODE_UEFI_GPT : M68_INSTALL_MODE_BIOS_MBR;
                 opts.FirmwareIsUefi = st.IsUefi;
                 opts.ConfirmWipe    = st.ConfirmChecked;
                 opts.UnattendedOobe = FALSE;
@@ -1636,6 +1658,17 @@ BOOLEAN M68GuiInstallerRun(BOOLEAN is_uefi) {
                            st.Result.Outcome == M68_INSTALL_SUCCESS) {
                     HalDisplayString("[M68_GUI_INST] ACTION=REBOOT\n");
                     AcpiRebootSystem();
+                } else if (st.Page == M68_WIZ_PARTITION &&
+                           (ch == 'b' || ch == 'B' || ch == 'm' || ch == 'M' ||
+                            vk == 0x25U || vk == 0x27U || vk == 0x26U || vk == 0x28U)) {
+                    st.SelectedUefi = st.SelectedUefi ? FALSE : TRUE;
+                    HalDisplayString(st.SelectedUefi
+                                         ? "[INSTALL_UI] STEP3_BOOT_MODE_TOGGLE mode=UEFI_GPT\n"
+                                         : "[INSTALL_UI] STEP3_BOOT_MODE_TOGGLE mode=BIOS_MBR\n");
+                    HalDisplayString(st.SelectedUefi
+                                         ? "[INSTALL_UI] BOOT_MODE_CHOICE=UEFI_GPT\n"
+                                         : "[INSTALL_UI] BOOT_MODE_CHOICE=BIOS_MBR\n");
+                    dirty = TRUE;
                 } else if (st.Page == M68_WIZ_DISK_SELECT && (vk == 0x26U || vk == 0x28U)) {
                     if (st.DiskCount > 0U) {
                         int32_t dir = (vk == 0x26U) ? -1 : 1;
@@ -1673,6 +1706,19 @@ BOOLEAN M68GuiInstallerRun(BOOLEAN is_uefi) {
                             else if (mx >= bx + bw - 130 && mx <= bx + bw) { st.FocusIdx = 0U; activate = TRUE; }
                         }
                     } else if (st.Page == M68_WIZ_PARTITION) {
+                        LONG card_w = (bw - 12) / 2;
+                        LONG card_y = st.Wy + 28 + 44;
+                        if (my >= card_y && my <= card_y + 84) {
+                            if (mx >= bx && mx <= bx + card_w) {
+                                st.SelectedUefi = FALSE;
+                                HalDisplayString("[INSTALL_UI] STEP3_BOOT_MODE_TOGGLE mode=BIOS_MBR\n");
+                                HalDisplayString("[INSTALL_UI] BOOT_MODE_CHOICE=BIOS_MBR\n");
+                            } else if (mx >= bx + card_w + 12 && mx <= bx + bw) {
+                                st.SelectedUefi = TRUE;
+                                HalDisplayString("[INSTALL_UI] STEP3_BOOT_MODE_TOGGLE mode=UEFI_GPT\n");
+                                HalDisplayString("[INSTALL_UI] BOOT_MODE_CHOICE=UEFI_GPT\n");
+                            }
+                        }
                         if (my >= btn_y && my <= btn_y + 34) {
                             if (mx >= bx && mx <= bx + 110) go_back = TRUE;
                             else if (mx >= bx + 124 && mx <= bx + 234) do_cancel = TRUE;

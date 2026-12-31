@@ -201,6 +201,7 @@ typedef struct _XHCI_DEV_STATE {
     uint8_t   *HidBufVa;
     uint64_t   HidBufPhys;
     BOOLEAN    HidArmed;
+    BOOLEAN    IsTablet;
 } XHCI_DEV_STATE;
 
 static APEX_USB_INFO  g_UsbInfo;
@@ -561,6 +562,10 @@ static void xhci_probe_port(uint8_t port_idx) {
                 sum->Kind = UsbDevHidKeyboard;
             } else if (cur_if_class == 0x03U && cur_if_sub == 0x01U && cur_if_proto == 0x02U) {
                 sum->Kind = UsbDevHidMouse;
+                d->IsTablet = FALSE;
+            } else if (cur_if_class == 0x03U && cur_if_sub == 0x00U && cur_if_proto == 0x00U) {
+                sum->Kind = UsbDevHidMouse;
+                d->IsTablet = TRUE;
             } else if (cur_if_class == 0x08U && cur_if_proto == 0x50U) {
                 sum->Kind = UsbDevMassStorage;
             }
@@ -593,7 +598,9 @@ static void xhci_probe_port(uint8_t port_idx) {
     (void)xhci_control_xfer(d, 0x00U, 9U, cfg_val, 0U, 0U, NULL, FALSE); /* SET_CONFIGURATION */
 
     if (sum->Kind == UsbDevHidKeyboard || sum->Kind == UsbDevHidMouse) {
-        (void)xhci_control_xfer(d, 0x21U, 0x0BU, 0U, cur_if_num, 0U, NULL, FALSE); /* SET_PROTOCOL(Boot) */
+        if (!d->IsTablet) {
+            (void)xhci_control_xfer(d, 0x21U, 0x0BU, 0U, cur_if_num, 0U, NULL, FALSE); /* SET_PROTOCOL(Boot) */
+        }
         (void)xhci_control_xfer(d, 0x21U, 0x0AU, 0U, cur_if_num, 0U, NULL, FALSE); /* SET_IDLE */
         if (sum->EpIn != 0U &&
             xhci_configure_ep(d, sum->EpIn, ep_in_type ? ep_in_type : 3U,
@@ -828,7 +835,7 @@ void UsbPollHid(void) {
         APEX_USB_DEV_SUMMARY *s = &g_UsbInfo.Devices[i];
         if (!d->Active || !d->HidBufVa) continue;
         if ((s->Kind == UsbDevHidKeyboard || s->Kind == UsbDevHidMouse) && !d->HidArmed) {
-            uint32_t rlen = (s->Kind == UsbDevHidKeyboard) ? 8U : 4U;
+            uint32_t rlen = (s->Kind == UsbDevHidKeyboard) ? 8U : (d->IsTablet ? 6U : 4U);
             xhci_ring_enq(&d->EpInRing, d->HidBufPhys, rlen,
                           XHCI_TRB_TYPE(XHCI_TRB_NORMAL) | XHCI_TRB_IOC | XHCI_TRB_ISP);
             g_XhciDb[d->SlotId] = (uint32_t)d->EpInDci;
@@ -855,11 +862,28 @@ void UsbPollHid(void) {
                 d->PrevKbdKey = vk;
             } else if (s->Kind == UsbDevHidMouse && d->HidBufVa) {
                 d->HidArmed = FALSE;
-                int8_t dx = 0, dy = 0;
-                uint8_t btn = 0U;
-                UsbHidDecodeMouseReport(d->HidBufVa, &dx, &dy, &btn);
-                if (dx != 0 || dy != 0 || btn != 0U) {
-                    Ps2InjectMouseDelta((LONG)dx, (LONG)dy, (UCHAR)btn);
+                if (d->IsTablet) {
+                    uint8_t btn = d->HidBufVa[0] & 0x07U;
+                    uint32_t ax = (uint32_t)d->HidBufVa[1] | ((uint32_t)d->HidBufVa[2] << 8);
+                    uint32_t ay = (uint32_t)d->HidBufVa[3] | ((uint32_t)d->HidBufVa[4] << 8);
+                    PVIDEO_MODE_INFO vm = VideoGetModeInfo();
+                    PINPUT_STATE in = Ps2GetInputState();
+                    if (vm && vm->Width > 0U && vm->Height > 0U && in) {
+                        LONG tx = (LONG)((ax * vm->Width) / 32768U);
+                        LONG ty = (LONG)((ay * vm->Height) / 32768U);
+                        if (tx >= (LONG)vm->Width)  tx = (LONG)vm->Width - 1;
+                        if (ty >= (LONG)vm->Height) ty = (LONG)vm->Height - 1;
+                        LONG dx = tx - in->MouseX;
+                        LONG dy = ty - in->MouseY;
+                        Ps2InjectMouseDelta(dx, dy, (UCHAR)btn);
+                    }
+                } else {
+                    int8_t dx = 0, dy = 0;
+                    uint8_t btn = 0U;
+                    UsbHidDecodeMouseReport(d->HidBufVa, &dx, &dy, &btn);
+                    if (dx != 0 || dy != 0 || btn != 0U) {
+                        Ps2InjectMouseDelta((LONG)dx, (LONG)dy, (UCHAR)btn);
+                    }
                 }
             }
             break;

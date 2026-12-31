@@ -646,10 +646,16 @@ def run_profile(
             menu_diff = count_region_diff(w, h, rgb_idle, rgb_menu, 0, max(0, h - 280), min(w, 260), h - 38)
             menu_text = analyze_text_strokes(w, h, rgb_menu, 4, max(0, h - 260), min(w, 240), h - 40)
 
-            # Navigate QMenu: Down x2 -> System Tools, Right -> submenu, Down x4 -> Appearance Settings (PARAGONSET), Enter
-            for qk in ("down", "down", "right", "down", "down", "down", "down", "ret"):
-                sess_a.tap_key(qk, delay=0.12)
-                time.sleep(0.15)
+            # Real mouse click-through: hover 'System Tools' in Start Menu, then click 'Appearance Settings (PARAGONSET)'
+            # Start menu sits directly above bottom-left Paragon button (x=4..128, y=h-190..h-40)
+            # Row 0: Files & Web (~h-172), Row 1: System Tools (~h-150), Row 2: Diagnostics (~h-128), Row 3: Panel Layout (~h-98)
+            sess_a.move_mouse(62, h - 150, w, h)
+            time.sleep(0.7)
+            # Submenu opens to the right (x=130..340); 5th item (Appearance Settings) is ~88px below submenu top
+            sess_a.move_mouse(190, h - 150, w, h)
+            time.sleep(0.3)
+            sess_a.click_mouse(190, h - 62, w, h)
+            time.sleep(0.6)
 
             # Wait up to 15s for PARAGONSET launch
             launched = sess_a.wait_for("[PARAGONSHELL] LAUNCH_OK=", timeout=10.0, start_offset=log_mark)
@@ -696,10 +702,13 @@ def run_profile(
             log_mark4 = len(sess_a.full_log())
             sess_a.click_mouse(42, h - 18, w, h)
             time.sleep(1.0)
-            # Down x4 -> Panel Layout, Right -> submenu, Down x1 -> Top Bar + Floating Dock, Enter
-            for qk in ("down", "down", "down", "down", "right", "down", "ret"):
-                sess_a.tap_key(qk, delay=0.12)
-                time.sleep(0.15)
+            # Real mouse click-through: hover 'Panel Layout' (~h-98), then click 'Top Bar + Floating Dock' (2nd item)
+            sess_a.move_mouse(62, h - 98, w, h)
+            time.sleep(0.7)
+            sess_a.move_mouse(190, h - 98, w, h)
+            time.sleep(0.3)
+            sess_a.click_mouse(190, h - 76, w, h)
+            time.sleep(0.6)
             switched_top = sess_a.wait_for("[PARAGONSHELL] PRESET=top-bar-dock", timeout=15.0, start_offset=log_mark4)
             time.sleep(2.0)
             _, _, rgb_top_dock, _ = snap(sess_a, "layout_top_bar_dock")
@@ -710,9 +719,13 @@ def run_profile(
             log_mark4b = len(sess_a.full_log())
             sess_a.click_mouse(42, 16, w, h)
             time.sleep(1.0)
-            for qk in ("down", "down", "down", "down", "right", "ret"):
-                sess_a.tap_key(qk, delay=0.12)
-                time.sleep(0.15)
+            # Top-bar Start Menu drops down below top bar (y=32..210); Panel Layout is ~y=118, Windows Traditional is 1st submenu item
+            sess_a.move_mouse(62, 118, w, h)
+            time.sleep(0.7)
+            sess_a.move_mouse(190, 118, w, h)
+            time.sleep(0.3)
+            sess_a.click_mouse(190, 118, w, h)
+            time.sleep(0.6)
             switched_back = sess_a.wait_for("[PARAGONSHELL] PRESET=windows-traditional", timeout=15.0, start_offset=log_mark4b)
             time.sleep(1.5)
             _, _, rgb_win_trad, _ = snap(sess_a, "layout_windows_traditional")
@@ -802,31 +815,40 @@ def run_profile(
         for _ in range(14):
             sess_c.tap_key("i", delay=0.05)
             time.sleep(0.35)
-            if "[INSTALL_UI]" in sess_c.full_log() or "[M68_INST]" in sess_c.full_log():
+            if "[M68_GUI_INST]" in sess_c.full_log() or "[M68_1_INSTALL_MEDIA]" in sess_c.full_log():
                 break
-        if sess_c.wait_for("[INSTALL_UI] PAGE=1", timeout=45.0) or sess_c.wait_for("[INSTALL_UI]", timeout=15.0):
+        if sess_c.wait_for("[M68_GUI_INST] PAGE=1_WELCOME", timeout=60.0):
             time.sleep(1.0)
             snap(sess_c, "installer_step1")
+            # Step 1 (Welcome) -> Step 2 (Disk Select)
             sess_c.tap_key("ret")
-            time.sleep(1.2)
+            sess_c.wait_for("[M68_GUI_INST] PAGE=2_DISK_SELECT", timeout=15.0)
+            time.sleep(0.8)
+            # Step 2 (Disk Select) -> Step 3 (Partition & Boot Mode)
             sess_c.tap_key("ret")
-            time.sleep(1.5)
+            sess_c.wait_for("[M68_GUI_INST] PAGE=3_PARTITION", timeout=15.0)
+            time.sleep(1.0)
             snap(sess_c, "installer_step3_bootmode")
-            # Test interactive toggle on Step 3 (e.g. 'b' or 't' or Space) and check log marker
-            sess_c.tap_key("t")
-            time.sleep(0.5)
-            sess_c.tap_key("t")
-            time.sleep(0.5)
+            # Toggle boot mode twice ('b' -> switch, 'b' -> back to detected firmware)
+            sess_c.tap_key("b")
+            time.sleep(0.6)
+            snap(sess_c, "installer_step3_toggled")
+            sess_c.tap_key("b")
+            time.sleep(0.6)
             log_c = sess_c.full_log()
             step3_toggle_ok = (
                 "[INSTALL_UI] STEP3_BOOT_MODE_TOGGLE" in log_c
                 or "[INSTALL_UI] BOOT_MODE_CHOICE" in log_c
             )
-            # Advance Step 3 -> Step 4 (Confirm) -> Step 5 (Installing) -> Step 6 (Complete)
+            # Step 3 -> Step 4 (Confirm)
             sess_c.tap_key("ret")
-            time.sleep(1.0)
+            sess_c.wait_for("[M68_GUI_INST] PAGE=4_CONFIRM", timeout=15.0)
+            time.sleep(0.8)
+            # Step 4: first Enter checks the erase confirmation box, second Enter starts Erase & Install
             sess_c.tap_key("ret")
-            install_complete = sess_c.wait_for("[INSTALL_UI] COMPLETE", timeout=150.0)
+            time.sleep(0.6)
+            sess_c.tap_key("ret")
+            install_complete = sess_c.wait_for("[M68_GUI_INST] INSTALL_COMPLETE outcome=SUCCESS", timeout=180.0)
             time.sleep(1.0)
             snap(sess_c, "installer_complete")
     finally:
@@ -840,7 +862,7 @@ def run_profile(
             sess_c2.start()
             # Let default GRUB entry auto-boot (5s timeout) with ISO still attached
             reboot_iso_attached_ok = (
-                sess_c2.wait_for("[OOBE] READY", timeout=90.0)
+                sess_c2.wait_for("[M68_OOBE]", timeout=90.0)
                 or sess_c2.wait_for("[PARAGONSHELL] READY ", timeout=20.0)
             )
             w2, h2, rgb2, _ = snap(sess_c2, "post_install_iso_attached")
@@ -856,7 +878,7 @@ def run_profile(
         try:
             sess_c3.start()
             reboot_iso_detached_ok = (
-                sess_c3.wait_for("[OOBE] READY", timeout=90.0)
+                sess_c3.wait_for("[M68_OOBE]", timeout=90.0)
                 or sess_c3.wait_for("[PARAGONSHELL] READY ", timeout=20.0)
             )
             w3, h3, rgb3, _ = snap(sess_c3, "post_install_iso_detached")

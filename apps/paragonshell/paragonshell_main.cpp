@@ -275,6 +275,13 @@ private:
     PARAGON_RECT m_workArea = {0, 0, 1024, 728};
     int m_screenW = 1024;
     int m_screenH = 768;
+protected:
+    void closeEvent(QCloseEvent *ev) override {
+        /* Desktop shell canvas must not be killed by stray Alt+F4 */
+        ev->ignore();
+    }
+
+private:
     QString m_wallpaperPath;
     QString m_wallpaperMode = QStringLiteral("fill");
     QPixmap m_wallpaperPm;
@@ -449,20 +456,33 @@ public:
         if (!ParagonPanelsPresetFromName(presetName.toLatin1().constData(), &preset)) {
             return;
         }
-        ParagonPanelsInitPreset(&m_cfg, preset);
-        rebuildPanels();
-        applyPaletteToAll();
-        ParagonShellEvent ev;
-        ev.type = PARAGON_EVT_PRESET_CHANGED;
-        ev.presetName = presetName;
-        broadcastEvent(ev);
-        shellLog(QStringLiteral("[PARAGONSHELL] PRESET=%1 PANELS=%2 WORKAREA=%3,%4,%5,%6")
-                     .arg(QString::fromLatin1(m_cfg.preset_name))
-                     .arg(m_cfg.panel_count)
-                     .arg(m_workArea.left)
-                     .arg(m_workArea.top)
-                     .arg(m_workArea.right)
-                     .arg(m_workArea.bottom));
+        /* WO-M74.5 Fix #3: Defer panel teardown/rebuild to next event-loop turn so
+         * the invoking QMenu/launcher widget owned by the old panel finishes unwinding
+         * before old panels are deleted via deleteLater(). */
+        QTimer::singleShot(0, this, [this, preset, presetName]() {
+            ParagonPanelsInitPreset(&m_cfg, preset);
+            rebuildPanels();
+            applyPaletteToAll();
+            for (ParagonPanelWindow *pw : m_panels) {
+                pw->show();
+                pw->raise();
+                pw->update();
+            }
+            if (m_canvas) {
+                m_canvas->update();
+            }
+            ParagonShellEvent ev;
+            ev.type = PARAGON_EVT_PRESET_CHANGED;
+            ev.presetName = presetName;
+            broadcastEvent(ev);
+            shellLog(QStringLiteral("[PARAGONSHELL] PRESET=%1 PANELS=%2 WORKAREA=%3,%4,%5,%6")
+                         .arg(QString::fromLatin1(m_cfg.preset_name))
+                         .arg(m_cfg.panel_count)
+                         .arg(m_workArea.left)
+                         .arg(m_workArea.top)
+                         .arg(m_workArea.right)
+                         .arg(m_workArea.bottom));
+        });
     }
 
     void toggleTheme() override {
@@ -949,7 +969,7 @@ private:
         m_instances.clear();
         for (ParagonPanelWindow *pw : m_panels) {
             pw->hide();
-            delete pw;
+            pw->deleteLater();
         }
         m_panels.clear();
     }

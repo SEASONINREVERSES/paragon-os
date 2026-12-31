@@ -2307,7 +2307,9 @@ static void gui64_cleanup_proc(uint32_t pidx) {
     }
     if (g_ShellHookOwnerProcIdx == pidx) {
         g_ShellHookOwnerProcIdx = MAX_USER_PROCS64;
-        Win32kSetRing3ShellActive(FALSE);
+        if (!ShellIsReleaseMode()) {
+            Win32kSetRing3ShellActive(FALSE);
+        }
     }
     g_GuiMsgQ64[pidx].Head  = 0U;
     g_GuiMsgQ64[pidx].Tail  = 0U;
@@ -2315,6 +2317,11 @@ static void gui64_cleanup_proc(uint32_t pidx) {
     g_GuiFocusHwnd64[pidx]  = 0;
     if (destroyed_any && VideoGetModeInfo()->HardwareBacked) {
         Win32kCompositeDesktop();
+        for (uint32_t op = 0U; op < MAX_USER_PROCS64; ++op) {
+            if (op != pidx && g_UserProcs64[op].InUse) {
+                gui64_mark_all_visible_dirty(op);
+            }
+        }
     }
 }
 
@@ -3140,6 +3147,7 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                     if (VideoGetModeInfo()->HardwareBacked &&
                         Win32kGetWindowClientRect(dc->Hwnd, &cx, &cy, &cw, &ch) &&
                         cw > 0 && ch > 0) {
+                        EngRestoreCursorOverlay();
                         VideoPresentRect(cx, cy, cw, ch);
                     }
                 } else if (a1 == 1ULL) {
@@ -3645,6 +3653,7 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                 SIZE_T src_bytes = (SIZE_T)src_bm->Width * (SIZE_T)src_bm->Height * 4U;
                 if (!dst_dc->IsMemDc) {
                     volatile BOOLEAN ok = TRUE;
+                    EngHideCursorOverlay();
                     APEX_TRY {
                         ProbeForRead((const void *)(uintptr_t)src_bm->UserVa, src_bytes, 4U);
                         Win32kBlitBufferClipped(dst_dc->Hwnd,
@@ -3657,6 +3666,7 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                     } APEX_EXCEPT(EXCEPTION_EXECUTE_HANDLER) {
                         ok = FALSE;
                     } APEX_END;
+                    EngRestoreCursorOverlay();
                     return ok ? STATUS_SUCCESS : STATUS_ACCESS_VIOLATION;
                 }
 
