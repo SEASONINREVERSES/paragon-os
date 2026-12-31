@@ -21,6 +21,20 @@
 #define G32_SYSCALL_BITBLT             0x1019ULL
 #define G32_SYSCALL_CLIP_OP            0x101AULL
 #define G32_SYSCALL_TEXT_EXTENT        0x101BULL
+#define G32_SYSCALL_FONT_OP            0x101DULL
+#define G32_FONT_OP_CREATE             0ULL
+#define G32_FONT_OP_GET_OBJECT         1ULL
+#define G32_FONT_OP_GET_TEXT_METRICS   2ULL
+#define G32_FONT_OP_GET_OUTLINE_TM     3ULL
+#define G32_FONT_OP_GET_FONT_DATA      4ULL
+#define G32_FONT_OP_GET_GLYPH_OUTLINE  5ULL
+#define G32_FONT_OP_GET_CHAR_ABC       6ULL
+#define G32_FONT_OP_ENUM_INFO          7ULL
+#define G32_FONT_OP_GET_TEXT_FACE      8ULL
+#define G32_FONT_OP_EXT_TEXT_OUT       9ULL
+#define G32_FONT_OP_GET_CHAR_WIDTH_I   10ULL
+#define G32_FONT_BASE                  0x6400ULL
+#define G32_FONT_LIMIT                 0x6480ULL
 
 #define G32_M67_SYSCALL_CREATE_OBJ   0x2060ULL
 #define G32_M67_SYSCALL_DELETE_OBJ   0x2061ULL
@@ -79,6 +93,7 @@ static void g32_enqueue_m67_op(uint32_t op_code, void *hdc, uint32_t color, uint
 #define G32_PROP_BK_COLOR              1ULL
 #define G32_PROP_BK_MODE               2ULL
 #define G32_PROP_SELECT_OBJ            3ULL
+#define G32_PROP_TEXT_ALIGN            4ULL
 
 #define G32_BMP_FLAG_DIB               0x00000001U
 #define G32_CLIP_OP_CREATE_RECT_RGN    0ULL
@@ -662,11 +677,101 @@ void *CreateBitmap(int32_t nWidth, int32_t nHeight, uint32_t nPlanes,
     return (void *)(uintptr_t)hbm;
 }
 
+typedef struct _G32_FONT_DATA_REQ {
+    uint32_t DwTable;
+    uint32_t DwOffset;
+    uint64_t PvBuffer;
+    uint32_t CjBuffer;
+    uint32_t OutBytes;
+} G32_FONT_DATA_REQ;
+
+typedef struct _G32_GLYPH_OUTLINE_REQ {
+    uint32_t UChar;
+    uint32_t FuFormat;
+    uint64_t LpgmPtr;
+    uint32_t CjBuffer;
+    uint32_t OutBytes;
+    uint64_t PvBuffer;
+} G32_GLYPH_OUTLINE_REQ;
+
+typedef struct _G32_OUTLINE_TM_REQ {
+    uint32_t CjCopy;
+    uint32_t OutBytes;
+    uint64_t PotmPtr;
+} G32_OUTLINE_TM_REQ;
+
+typedef struct _G32_CHAR_ABC_REQ {
+    uint32_t WFirst;
+    uint32_t WLast;
+    uint64_t LpAbcPtr;
+} G32_CHAR_ABC_REQ;
+
+typedef struct _G32_ENUMLOGFONTEXW {
+    G32_LOGFONTW elfLogFont;
+    uint16_t     elfFullName[64];
+    uint16_t     elfStyle[32];
+    uint16_t     elfScript[32];
+} G32_ENUMLOGFONTEXW;
+
+typedef struct _G32_NEWTEXTMETRICEXW {
+    G32_TEXTMETRICW ntmTm;
+    uint32_t        ntmFlags;
+    uint32_t        ntmSizeEM;
+    uint32_t        ntmCellHeight;
+    uint32_t        ntmAvgWidth;
+    uint32_t        fsUsb[4];
+    uint32_t        fsCsb[2];
+} G32_NEWTEXTMETRICEXW;
+
+typedef struct _G32_ENUM_FONT_ENTRY {
+    G32_ENUMLOGFONTEXW   Elf;
+    G32_NEWTEXTMETRICEXW Ntm;
+    uint32_t             FontType;
+    uint32_t             _pad;
+} G32_ENUM_FONT_ENTRY;
+
+typedef struct _G32_EXT_TEXT_OUT_REQ {
+    int32_t  X;
+    int32_t  Y;
+    uint32_t Options;
+    uint32_t Count;
+    int32_t  Rc[4];
+    uint64_t StrPtr;
+} G32_EXT_TEXT_OUT_REQ;
+
+typedef struct _G32_CHAR_WIDTH_I_REQ {
+    uint32_t GiFirst;
+    uint32_t Cgi;
+    uint64_t PgiPtr;
+    uint64_t PiWidthsPtr;
+} G32_CHAR_WIDTH_I_REQ;
+
+typedef int32_t (__attribute__((ms_abi)) *G32_ENUMFONTPROCW)(
+    const void *lpelfe, const void *lpntme, uint32_t FontType, intptr_t lParam);
+
+static int g32_wstr_eq_ci(const uint16_t *a, const uint16_t *b) {
+    for (int i = 0; i < 32; ++i) {
+        uint16_t ca = a[i];
+        uint16_t cb = b[i];
+        if (ca >= 'A' && ca <= 'Z') ca = (uint16_t)(ca + 32U);
+        if (cb >= 'A' && cb <= 'Z') cb = (uint16_t)(cb + 32U);
+        if (ca != cb) return 0;
+        if (ca == 0U) return 1;
+    }
+    return 1;
+}
+
 __attribute__((ms_abi))
 void *CreateFontIndirectW(const G32_LOGFONTW *lplf) {
     if (!lplf) return NULL;
-    /* Built-in 8x16 bitmap font stock handle (stateless, safe with DeleteObject). */
-    return (void *)(uintptr_t)G32_STOCK_FONT_DEFAULT;
+    uint64_t hf = 0ULL;
+    int32_t st = g32_syscall4(G32_SYSCALL_FONT_OP, G32_FONT_OP_CREATE,
+                              (uint64_t)(uintptr_t)lplf,
+                              (uint64_t)(uintptr_t)&hf, 0ULL);
+    if (st < 0 || hf == 0ULL) {
+        return (void *)(uintptr_t)G32_STOCK_FONT_DEFAULT;
+    }
+    return (void *)(uintptr_t)hf;
 }
 
 __attribute__((ms_abi))
@@ -689,6 +794,22 @@ int32_t ExtTextOutW(void *hdc, int32_t x, int32_t y, uint32_t options,
         }
     }
     if (lpString != NULL && c > 0U) {
+        G32_EXT_TEXT_OUT_REQ req;
+        req.X       = x;
+        req.Y       = y;
+        req.Options = options;
+        req.Count   = c;
+        if (lprect) {
+            req.Rc[0] = lprect->left;  req.Rc[1] = lprect->top;
+            req.Rc[2] = lprect->right; req.Rc[3] = lprect->bottom;
+        } else {
+            req.Rc[0] = 0; req.Rc[1] = 0; req.Rc[2] = 0; req.Rc[3] = 0;
+        }
+        req.StrPtr = (uint64_t)(uintptr_t)lpString;
+        int32_t st = g32_syscall4(G32_SYSCALL_FONT_OP, G32_FONT_OP_EXT_TEXT_OUT,
+                                  (uint64_t)(uintptr_t)hdc,
+                                  (uint64_t)(uintptr_t)&req, 0ULL);
+        if (st == 0) return 1;
         return TextOutW(hdc, x, y, lpString, (int32_t)c);
     }
     return 1;
@@ -697,6 +818,10 @@ int32_t ExtTextOutW(void *hdc, int32_t x, int32_t y, uint32_t options,
 __attribute__((ms_abi))
 int32_t GetTextMetricsW(void *hdc, G32_TEXTMETRICW *lptm) {
     if (!hdc || !lptm) return 0;
+    int32_t st = g32_syscall4(G32_SYSCALL_FONT_OP, G32_FONT_OP_GET_TEXT_METRICS,
+                              (uint64_t)(uintptr_t)hdc,
+                              (uint64_t)(uintptr_t)lptm, 0ULL);
+    if (st == 0) return 1;
     uint8_t *p = (uint8_t *)lptm;
     for (size_t i = 0; i < sizeof(*lptm); ++i) p[i] = 0;
     lptm->tmHeight           = 16;
@@ -713,19 +838,37 @@ int32_t GetTextMetricsW(void *hdc, G32_TEXTMETRICW *lptm) {
     lptm->tmLastChar         = 0x007EU;
     lptm->tmDefaultChar      = 0x003FU;
     lptm->tmBreakChar        = 0x0020U;
-    lptm->tmPitchAndFamily   = 0x30U; /* FF_MODERN | FIXED_PITCH */
-    lptm->tmCharSet          = 0U;    /* ANSI_CHARSET */
+    lptm->tmPitchAndFamily   = 0x30U;
+    lptm->tmCharSet          = 0U;
     return 1;
 }
 
 __attribute__((ms_abi))
 int32_t GetCharABCWidthsW(void *hdc, uint32_t wFirst, uint32_t wLast, G32_ABC *lpABC) {
     if (!hdc || !lpABC || wLast < wFirst || (wLast - wFirst) > 65535U) return 0;
-    uint32_t n = (wLast - wFirst) + 1U;
-    for (uint32_t i = 0U; i < n; ++i) {
-        lpABC[i].abcA = 0;
-        lpABC[i].abcB = 8U;
-        lpABC[i].abcC = 0;
+    uint32_t cur = wFirst;
+    uint32_t idx = 0U;
+    while (cur <= wLast) {
+        uint32_t batch_end = cur + 255U;
+        if (batch_end > wLast || batch_end < cur) batch_end = wLast;
+        G32_CHAR_ABC_REQ req;
+        req.WFirst   = cur;
+        req.WLast    = batch_end;
+        req.LpAbcPtr = (uint64_t)(uintptr_t)&lpABC[idx];
+        int32_t st = g32_syscall4(G32_SYSCALL_FONT_OP, G32_FONT_OP_GET_CHAR_ABC,
+                                  (uint64_t)(uintptr_t)hdc,
+                                  (uint64_t)(uintptr_t)&req, 0ULL);
+        if (st < 0) {
+            for (uint32_t c = cur; c <= batch_end; ++c, ++idx) {
+                lpABC[idx].abcA = 0;
+                lpABC[idx].abcB = 8U;
+                lpABC[idx].abcC = 0;
+            }
+        } else {
+            idx += (batch_end - cur) + 1U;
+        }
+        if (batch_end == wLast) break;
+        cur = batch_end + 1U;
     }
     return 1;
 }
@@ -733,11 +876,29 @@ int32_t GetCharABCWidthsW(void *hdc, uint32_t wFirst, uint32_t wLast, G32_ABC *l
 __attribute__((ms_abi))
 int32_t GetCharABCWidthsFloatW(void *hdc, uint32_t iFirst, uint32_t iLast, G32_ABCFLOAT *lpABC) {
     if (!hdc || !lpABC || iLast < iFirst || (iLast - iFirst) > 65535U) return 0;
-    uint32_t n = (iLast - iFirst) + 1U;
-    for (uint32_t i = 0U; i < n; ++i) {
-        lpABC[i].abcfA = 0.0f;
-        lpABC[i].abcfB = 8.0f;
-        lpABC[i].abcfC = 0.0f;
+    uint32_t cur = iFirst;
+    uint32_t idx = 0U;
+    while (cur <= iLast) {
+        G32_ABC tmp[32];
+        uint32_t batch_end = cur + 31U;
+        if (batch_end > iLast || batch_end < cur) batch_end = iLast;
+        uint32_t cnt = (batch_end - cur) + 1U;
+        if (GetCharABCWidthsW(hdc, cur, batch_end, tmp)) {
+            for (uint32_t i = 0U; i < cnt; ++i) {
+                lpABC[idx + i].abcfA = (float)tmp[i].abcA;
+                lpABC[idx + i].abcfB = (float)tmp[i].abcB;
+                lpABC[idx + i].abcfC = (float)tmp[i].abcC;
+            }
+        } else {
+            for (uint32_t i = 0U; i < cnt; ++i) {
+                lpABC[idx + i].abcfA = 0.0f;
+                lpABC[idx + i].abcfB = 8.0f;
+                lpABC[idx + i].abcfC = 0.0f;
+            }
+        }
+        idx += cnt;
+        if (batch_end == iLast) break;
+        cur = batch_end + 1U;
     }
     return 1;
 }
@@ -745,30 +906,41 @@ int32_t GetCharABCWidthsFloatW(void *hdc, uint32_t iFirst, uint32_t iLast, G32_A
 __attribute__((ms_abi))
 int32_t GetTextFaceW(void *hdc, int32_t c, uint16_t *lpName) {
     if (!hdc) return 0;
-    const uint16_t face[10] = { 'A','p','e','x','F','i','x','e','d', 0 };
-    if (!lpName || c <= 0) return 10;
-    int32_t n = (c < 10) ? c : 10;
-    for (int32_t i = 0; i < n - 1; ++i) lpName[i] = face[i];
-    lpName[n - 1] = 0;
-    return n;
+    int32_t n = g32_syscall4(G32_SYSCALL_FONT_OP, G32_FONT_OP_GET_TEXT_FACE,
+                             (uint64_t)(uintptr_t)hdc,
+                             (uint64_t)(uint32_t)(c > 0 ? c : 0),
+                             (uint64_t)(uintptr_t)lpName);
+    if (n > 0) return n;
+    const uint16_t face[12] = { 'D','e','j','a','V','u',' ','S','a','n','s', 0 };
+    if (!lpName || c <= 0) return 12;
+    int32_t m = (c < 12) ? c : 12;
+    for (int32_t i = 0; i < m - 1; ++i) lpName[i] = face[i];
+    lpName[m - 1] = 0;
+    return m;
 }
 
 __attribute__((ms_abi))
 int32_t GetObjectW(void *h, int32_t c, void *pv) {
     if (!h) return 0;
     uint64_t hv = (uint64_t)(uintptr_t)h;
+    if (hv >= G32_FONT_BASE && hv < G32_FONT_LIMIT) {
+        if (!pv) return (int32_t)sizeof(G32_LOGFONTW);
+        if (c < (int32_t)sizeof(G32_LOGFONTW)) return 0;
+        int32_t st = g32_syscall4(G32_SYSCALL_FONT_OP, G32_FONT_OP_GET_OBJECT,
+                                  hv, (uint64_t)(uintptr_t)pv, 0ULL);
+        return (st == 0) ? (int32_t)sizeof(G32_LOGFONTW) : 0;
+    }
     if (hv >= G32_STOCK_BASE && hv <= G32_STOCK_BASE + 17ULL) {
         if (!pv) return (int32_t)sizeof(G32_LOGFONTW);
         if (c < (int32_t)sizeof(G32_LOGFONTW)) return 0;
         G32_LOGFONTW *lf = (G32_LOGFONTW *)pv;
         uint8_t *p = (uint8_t *)lf;
         for (size_t i = 0; i < sizeof(*lf); ++i) p[i] = 0;
-        lf->lfHeight         = -16;
-        lf->lfWidth          = 8;
+        lf->lfHeight         = -13;
         lf->lfWeight         = 400;
-        lf->lfPitchAndFamily = 0x31U;
-        const uint16_t face[10] = { 'A','p','e','x','F','i','x','e','d', 0 };
-        for (int i = 0; i < 10; ++i) lf->lfFaceName[i] = face[i];
+        lf->lfPitchAndFamily = 0x22U;
+        const uint16_t face[12] = { 'D','e','j','a','V','u',' ','S','a','n','s', 0 };
+        for (int i = 0; i < 12; ++i) lf->lfFaceName[i] = face[i];
         return (int32_t)sizeof(G32_LOGFONTW);
     }
     return 0;
@@ -776,9 +948,14 @@ int32_t GetObjectW(void *h, int32_t c, void *pv) {
 
 __attribute__((ms_abi))
 uint32_t SetTextAlign(void *hdc, uint32_t align) {
-    (void)align;
     if (!hdc) return G32_GDI_ERROR;
-    return 0U; /* TA_LEFT | TA_TOP | TA_NOUPDATECP */
+    uint64_t prev = 0ULL;
+    int32_t st = g32_syscall4(G32_SYSCALL_SET_DC_STATE,
+                              (uint64_t)(uintptr_t)hdc,
+                              G32_PROP_TEXT_ALIGN,
+                              (uint64_t)align,
+                              (uint64_t)(uintptr_t)&prev);
+    return (st < 0) ? 0U : (uint32_t)prev;
 }
 
 __attribute__((ms_abi))
@@ -817,28 +994,73 @@ int32_t OffsetRgn(void *hrgn, int32_t x, int32_t y) {
 __attribute__((ms_abi))
 int32_t EnumFontFamiliesExW(void *hdc, void *lpLogfont, void *lpProc,
                             intptr_t lParam, uint32_t dwFlags) {
-    (void)hdc; (void)lpLogfont; (void)lpProc; (void)lParam; (void)dwFlags;
-    return 0; /* Honest: no dynamic font enumeration callback yet */
+    (void)hdc; (void)dwFlags;
+    if (!lpProc) return 0;
+    G32_ENUMFONTPROCW fn = (G32_ENUMFONTPROCW)lpProc;
+    const G32_LOGFONTW *filter = (const G32_LOGFONTW *)lpLogfont;
+    int has_face_filter = (filter != NULL && filter->lfFaceName[0] != 0U) ? 1 : 0;
+
+    int32_t last_ret = 1;
+    uint32_t invoked = 0U;
+    for (uint32_t idx = 0U; idx < 32U; ++idx) {
+        G32_ENUM_FONT_ENTRY entry;
+        int32_t st = g32_syscall4(G32_SYSCALL_FONT_OP, G32_FONT_OP_ENUM_INFO,
+                                  (uint64_t)idx, (uint64_t)(uintptr_t)&entry, 0ULL);
+        if (st < 0) break;
+        if (has_face_filter && !g32_wstr_eq_ci(filter->lfFaceName, entry.Elf.elfLogFont.lfFaceName)) {
+            continue;
+        }
+        invoked++;
+        last_ret = fn(&entry.Elf, &entry.Ntm, entry.FontType, lParam);
+        if (last_ret == 0) break;
+    }
+    return (invoked > 0U) ? last_ret : 0;
 }
 
-/* Honest unsupported TrueType/OpenGL/DIB-readback queries (no fake success) */
 __attribute__((ms_abi))
 uint32_t GetOutlineTextMetricsW(void *hdc, uint32_t cjCopy, void *potm) {
-    (void)hdc; (void)cjCopy; (void)potm;
-    return 0U;
+    if (!hdc) return 0U;
+    G32_OUTLINE_TM_REQ req;
+    req.CjCopy   = cjCopy;
+    req.OutBytes = 0U;
+    req.PotmPtr  = (uint64_t)(uintptr_t)potm;
+    int32_t st = g32_syscall4(G32_SYSCALL_FONT_OP, G32_FONT_OP_GET_OUTLINE_TM,
+                              (uint64_t)(uintptr_t)hdc,
+                              (uint64_t)(uintptr_t)&req, 0ULL);
+    return (st < 0) ? 0U : req.OutBytes;
 }
 
 __attribute__((ms_abi))
 uint32_t GetFontData(void *hdc, uint32_t dwTable, uint32_t dwOffset, void *pvBuffer, uint32_t cjBuffer) {
-    (void)hdc; (void)dwTable; (void)dwOffset; (void)pvBuffer; (void)cjBuffer;
-    return G32_GDI_ERROR;
+    if (!hdc) return G32_GDI_ERROR;
+    G32_FONT_DATA_REQ req;
+    req.DwTable  = dwTable;
+    req.DwOffset = dwOffset;
+    req.PvBuffer = (uint64_t)(uintptr_t)pvBuffer;
+    req.CjBuffer = cjBuffer;
+    req.OutBytes = G32_GDI_ERROR;
+    int32_t st = g32_syscall4(G32_SYSCALL_FONT_OP, G32_FONT_OP_GET_FONT_DATA,
+                              (uint64_t)(uintptr_t)hdc,
+                              (uint64_t)(uintptr_t)&req, 0ULL);
+    return (st < 0) ? G32_GDI_ERROR : req.OutBytes;
 }
 
 __attribute__((ms_abi))
 uint32_t GetGlyphOutlineW(void *hdc, uint32_t uChar, uint32_t fuFormat, void *lpgm,
                           uint32_t cjBuffer, void *pvBuffer, const void *lpmat2) {
-    (void)hdc; (void)uChar; (void)fuFormat; (void)lpgm; (void)cjBuffer; (void)pvBuffer; (void)lpmat2;
-    return G32_GDI_ERROR;
+    (void)lpmat2;
+    if (!hdc) return G32_GDI_ERROR;
+    G32_GLYPH_OUTLINE_REQ req;
+    req.UChar    = uChar;
+    req.FuFormat = fuFormat;
+    req.LpgmPtr  = (uint64_t)(uintptr_t)lpgm;
+    req.CjBuffer = cjBuffer;
+    req.OutBytes = G32_GDI_ERROR;
+    req.PvBuffer = (uint64_t)(uintptr_t)pvBuffer;
+    int32_t st = g32_syscall4(G32_SYSCALL_FONT_OP, G32_FONT_OP_GET_GLYPH_OUTLINE,
+                              (uint64_t)(uintptr_t)hdc,
+                              (uint64_t)(uintptr_t)&req, 0ULL);
+    return (st < 0) ? G32_GDI_ERROR : req.OutBytes;
 }
 
 __attribute__((ms_abi))
@@ -907,4 +1129,28 @@ __attribute__((ms_abi))
 int32_t SwapBuffers(void *hdc) {
     (void)hdc;
     return 0;
+}
+
+__attribute__((ms_abi))
+int32_t GetCharWidthI(void *hdc, uint32_t giFirst, uint32_t cgi,
+                      const uint16_t *pgi, int32_t *piWidths) {
+    if (!hdc || !piWidths) return 0;
+    if (cgi == 0U) return 1;
+    if (cgi > 65535U) return 0;
+    uint32_t done = 0U;
+    while (done < cgi) {
+        uint32_t chunk = cgi - done;
+        if (chunk > 256U) chunk = 256U;
+        G32_CHAR_WIDTH_I_REQ req;
+        req.GiFirst     = giFirst + done;
+        req.Cgi         = chunk;
+        req.PgiPtr      = pgi ? (uint64_t)(uintptr_t)&pgi[done] : 0ULL;
+        req.PiWidthsPtr = (uint64_t)(uintptr_t)&piWidths[done];
+        int32_t st = g32_syscall4(G32_SYSCALL_FONT_OP, G32_FONT_OP_GET_CHAR_WIDTH_I,
+                                  (uint64_t)(uintptr_t)hdc,
+                                  (uint64_t)(uintptr_t)&req, 0ULL);
+        if (st < 0) return 0;
+        done += chunk;
+    }
+    return 1;
 }

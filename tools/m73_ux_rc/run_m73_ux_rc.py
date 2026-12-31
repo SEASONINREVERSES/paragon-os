@@ -46,6 +46,154 @@ import run_m72_qual as m72q  # noqa: E402
 import run_wo6_lifecycle as wo6  # noqa: E402
 
 
+
+def parse_ppm_p6(path: Path) -> tuple[int, int, bytes]:
+    data = path.read_bytes()
+    if not data.startswith(b"P6"):
+        raise ValueError(f"{path}: expected binary P6 PPM")
+    idx = 2
+    tokens: list[bytes] = []
+    n = len(data)
+    while len(tokens) < 3 and idx < n:
+        c = data[idx]
+        if c in b" \t\r\n":
+            idx += 1
+        elif c == ord("#"):
+            while idx < n and data[idx] != ord("\n"):
+                idx += 1
+        else:
+            start = idx
+            while idx < n and data[idx] not in b" \t\r\n#":
+                idx += 1
+            tokens.append(data[start:idx])
+    if len(tokens) != 3:
+        raise ValueError(f"{path}: truncated PPM header")
+    while idx < n and data[idx] in b" \t\r\n":
+        idx += 1
+        if idx > 0 and data[idx - 1] == ord("\n"):
+            break
+    w, h, maxv = int(tokens[0]), int(tokens[1]), int(tokens[2])
+    if maxv != 255:
+        raise ValueError(f"{path}: unsupported PPM maxval {maxv}")
+    rgb = data[idx:idx + w * h * 3]
+    if len(rgb) < w * h * 3:
+        raise ValueError(f"{path}: truncated RGB payload ({len(rgb)} < {w * h * 3})")
+    return w, h, rgb
+
+
+def analyze_text_strokes(
+    w: int, h: int, rgb: bytes, x0: int, y0: int, x1: int, y1: int,
+    lum_thresh: int = 32, min_row_transitions: int = 6,
+) -> dict[str, int]:
+    """Count high-contrast horizontal glyph stroke transitions in [x0..x1, y0..y1)."""
+    x0 = max(0, min(w - 1, x0))
+    x1 = max(x0 + 1, min(w, x1))
+    y0 = max(0, min(h - 1, y0))
+    y1 = max(y0 + 1, min(h, y1))
+    text_rows = 0
+    total_transitions = 0
+    max_row_transitions = 0
+    max_row_span_px = 0
+    for y in range(y0, y1):
+        row_off = y * w * 3
+        prev_lum = -1
+        row_trans = 0
+        first_tx = -1
+        last_tx = -1
+        for x in range(x0, x1):
+            o = row_off + x * 3
+            lum = (rgb[o] * 77 + rgb[o + 1] * 150 + rgb[o + 2] * 29) >> 8
+            if prev_lum >= 0 and abs(lum - prev_lum) >= lum_thresh:
+                row_trans += 1
+                if first_tx < 0:
+                    first_tx = x
+                last_tx = x
+            prev_lum = lum
+        if row_trans >= min_row_transitions:
+            text_rows += 1
+            total_transitions += row_trans
+            if first_tx >= 0 and (last_tx - first_tx) > max_row_span_px:
+                max_row_span_px = last_tx - first_tx
+        if row_trans > max_row_transitions:
+            max_row_transitions = row_trans
+    return {
+        "text_rows": text_rows,
+        "total_transitions": total_transitions,
+        "max_row_transitions": max_row_transitions,
+        "max_row_span_px": max_row_span_px,
+    }
+
+
+def check_mystery_navy_rect(w: int, h: int, rgb: bytes) -> dict[str, object]:
+    """Detect solid #0F172A 520x340 CW_USEDEFAULT mystery rectangle at (100, 80)."""
+    x0, y0, x1, y1 = 100, 80, min(w, 620), min(h, 420)
+    total = (x1 - x0) * (y1 - y0)
+    if total <= 0:
+        return {"navy_pixels": 0, "total_pixels": 0, "navy_ratio": 0.0}
+    navy = 0
+    for y in range(y0, y1):
+        row_off = y * w * 3
+        for x in range(x0, x1):
+            o = row_off + x * 3
+            if abs(rgb[o] - 0x0F) <= 2 and abs(rgb[o + 1] - 0x17) <= 2 and abs(rgb[o + 2] - 0x2A) <= 2:
+                navy += 1
+    return {
+        "navy_pixels": navy,
+        "total_pixels": total,
+        "navy_ratio": round(navy / total, 4),
+    }
+
+
+def verify_wo_m74_4_screenshots(mode: str, out_dir: Path) -> dict[str, object]:
+    """WO-M74.4 automated non-blank Qt 5 text pixel & clean-desktop CI gate."""
+    results: dict[str, object] = {}
+    errors: list[str] = []
+
+    shell_ppm = out_dir / f"m73_{mode}_shell.ppm"
+    sw, sh, srgb = parse_ppm_p6(shell_ppm)
+    # Bottom panel (windows-traditional preset): launcher (left) & clock (right)
+    launcher_m = analyze_text_strokes(sw, sh, srgb, 4, sh - 38, 220, sh - 4)
+    clock_m = analyze_text_strokes(sw, sh, srgb, sw - 180, sh - 38, sw - 4, sh - 4)
+    shell_navy = check_mystery_navy_rect(sw, sh, srgb)
+    results["shell_panel_launcher"] = launcher_m
+    results["shell_panel_clock"] = clock_m
+    results["shell_navy_rect"] = shell_navy
+    if launcher_m["text_rows"] < 4 or launcher_m["total_transitions"] < 30 or launcher_m["max_row_span_px"] < 35:
+        errors.append(f"[{mode}] PARAGONSHELL panel launcher text blank or zero-advance stacked: {launcher_m}")
+    if clock_m["text_rows"] < 4 or clock_m["total_transitions"] < 30 or clock_m["max_row_span_px"] < 20:
+        errors.append(f"[{mode}] PARAGONSHELL panel clock text blank or zero-advance stacked: {clock_m}")
+    if shell_navy["navy_ratio"] >= 0.85:
+        errors.append(f"[{mode}] PARAGONSHELL has solid #0F172A 520x340 mystery rectangle: {shell_navy}")
+
+    live_ppm = out_dir / f"m74_3_{mode}_live_desktop.ppm"
+    lw, lh, lrgb = parse_ppm_p6(live_ppm)
+    live_launcher = analyze_text_strokes(lw, lh, lrgb, 4, lh - 38, 220, lh - 4)
+    live_clock = analyze_text_strokes(lw, lh, lrgb, lw - 180, lh - 38, lw - 4, lh - 4)
+    live_navy = check_mystery_navy_rect(lw, lh, lrgb)
+    results["live_panel_launcher"] = live_launcher
+    results["live_panel_clock"] = live_clock
+    results["live_navy_rect"] = live_navy
+    if live_launcher["text_rows"] < 4 or live_launcher["total_transitions"] < 30 or live_launcher["max_row_span_px"] < 35:
+        errors.append(f"[{mode}] Live-boot PARAGONSHELL launcher text blank or zero-advance stacked: {live_launcher}")
+    if live_clock["text_rows"] < 4 or live_clock["total_transitions"] < 30 or live_clock["max_row_span_px"] < 20:
+        errors.append(f"[{mode}] Live-boot PARAGONSHELL clock text blank or zero-advance stacked: {live_clock}")
+    if live_navy["navy_ratio"] >= 0.85:
+        errors.append(f"[{mode}] Live-boot desktop has solid #0F172A 520x340 mystery rectangle: {live_navy}")
+
+    pset_ppm = out_dir / f"m73_{mode}_paragonset.ppm"
+    pw, ph, prgb = parse_ppm_p6(pset_ppm)
+    # PARAGONSET tab bar & controls across window interior
+    pset_text = analyze_text_strokes(pw, ph, prgb, 20, 40, pw - 20, ph - 40, min_row_transitions=10)
+    results["paragonset_text"] = pset_text
+    if pset_text["text_rows"] < 20 or pset_text["total_transitions"] < 250 or pset_text["max_row_span_px"] < 120:
+        errors.append(f"[{mode}] PARAGONSET UI text blank or zero-advance stacked: {pset_text}")
+
+    print(f"[WO-M74.4_PIXEL_GATE] [{mode}] {json.dumps(results)}", flush=True)
+    if errors:
+        raise RuntimeError("; ".join(errors))
+    return results
+
+
 def run_backend(
     mode: str,
     qemu_bin: str,
@@ -293,8 +441,11 @@ def run_backend(
     if "SAW_BOOT=1" not in boot1_log:
         raise RuntimeError(f"[{mode}] Expected PRGNMON SAW_BOOT=1 in boot1 log")
 
+    pixel_gate = verify_wo_m74_4_screenshots(mode, out_dir)
+
     return {
         "backend": mode,
+        "wo_m74_4_text_pixel_gate": pixel_gate,
         "disk_mib": disk_mib,
         "oobe_desktop_style_verified": True,
         "paragonshell_4_presets_and_hotkeys": True,
@@ -339,6 +490,18 @@ def main() -> int:
     staged_disk = out_dir / "m73_staged.img"
     staging_info = m72q.stage_m72_disk(disk_tpl, staged_disk, bundle_dir, wine_dir, tier2_dir)
     print(f"[M73_UX_RC] Disk staged ({staging_info['staged_count']} files, \\APEX\\ untouched)", flush=True)
+
+    fonts_dir = ROOT / "assets" / "fonts"
+    ttf_files = sorted(fonts_dir.glob("*.ttf")) if fonts_dir.is_dir() else []
+    if not ttf_files:
+        raise RuntimeError(f"[M73_UX_RC] Missing pinned TrueType fonts under {fonts_dir}")
+    m_env = os.environ.copy()
+    m_env["MTOOLS_SKIP_CHECK"] = "1"
+    img_spec = f"{staged_disk}@@{m72q.PART_OFFSET}"
+    subprocess.run(["mmd", "-D", "o", "-i", img_spec, "::/APEX/FONTS"], env=m_env, check=True)
+    for ttf in ttf_files:
+        subprocess.run(["mcopy", "-o", "-i", img_spec, str(ttf), f"::/APEX/FONTS/{ttf.name}"], env=m_env, check=True)
+    print(f"[M73_UX_RC] Staged {len(ttf_files)} TrueType fonts into \\APEX\\FONTS\\", flush=True)
 
     qemu_bin = shutil.which("qemu-system-x86_64") or "qemu-system-x86_64"
 

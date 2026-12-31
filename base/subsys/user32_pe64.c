@@ -1476,6 +1476,7 @@ void *CreateWindowExW(uint32_t dwExStyle, const uint16_t *lpClassName, const uin
     u32_wstr_to_ascii(lpWindowName, title_ascii, sizeof(title_ascii));
 
     int is_msg_only = (hWndParent == (void *)(intptr_t)-3) ? 1 : 0; /* HWND_MESSAGE */
+    if (is_msg_only) { rx = 0; ry = 0; rw = 1; rh = 1; }
     int32_t kw = rw;
     int32_t kh = rh;
     uint32_t kstyle = is_msg_only ? (dwStyle & ~U32_WS_VISIBLE) : dwStyle;
@@ -2179,8 +2180,10 @@ int32_t GetClientRect(void *hwnd, RECT64 *lpRect) {
 
 __attribute__((ms_abi))
 void *GetDC(void *hwnd) {
-    U32_WND_SLOT *ws = u32_find_wnd(hwnd);
-    if (!ws || ws->IsChild) { u32_set_last_error(U32_ERR_INVALID_WINDOW_HANDLE); return NULL; }
+    if (hwnd != NULL) {
+        U32_WND_SLOT *ws = u32_find_wnd(hwnd);
+        if (!ws || ws->IsChild) { u32_set_last_error(U32_ERR_INVALID_WINDOW_HANDLE); return NULL; }
+    }
     uint64_t out_pkg[3] = { 0ULL, 0ULL, 0ULL };
     int32_t st = u32_syscall4(U32_SYSCALL_BEGIN_PAINT, (uint64_t)(uintptr_t)hwnd,
                               0ULL, 0ULL, (uint64_t)(uintptr_t)out_pkg);

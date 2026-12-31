@@ -96,7 +96,10 @@
     "\\APEX\\PARAGON\\THEMES\\COLORS\\BreezeDark.colors",
     "\\APEX\\PARAGON\\WALLPAPERS\\paragon-breeze-light.svg",
     "\\APEX\\PARAGON\\WALLPAPERS\\paragon-breeze-dark.svg",
-    "\\APEX\\PARAGON\\WALLPAPERS\\classic-nt.svg"
+    "\\APEX\\PARAGON\\WALLPAPERS\\classic-nt.svg",
+    "\\APEX\\FONTS\\DejaVuSans.ttf",
+    "\\APEX\\FONTS\\DejaVuSans-Bold.ttf",
+    "\\APEX\\FONTS\\DejaVuSansMono.ttf"
   ],
   "integrated_ux_files": [
     "\\APEX\\PARAGONSHELL.EXE",

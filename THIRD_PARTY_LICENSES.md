@@ -5,7 +5,10 @@ Paragon OS bundles pre-rasterized assets and downloads pinned, **unmodified** up
 ## 1. DejaVu Fonts (`DejaVuSans`, `DejaVuSans-Bold`, `DejaVuSansMono`)
 - **Source:** DejaVu Fonts Project (`/usr/share/fonts/truetype/dejavu/`)
 - **License:** Bitstream Vera Fonts License & Arev Fonts License (permissive free software license allowing redistribution and modification with copyright notice).
-- **Usage:** Pre-rasterized into 8-bit anti-aliased glyph atlases (`FONTS.PAK` / `apex_fonts_data.h`) by `tools/mkfontpack.py`.
+- **Usage:** Pre-rasterized into 8-bit anti-aliased glyph atlases (`FONTS.PAK` / `apex_fonts_data.h`) by `tools/mkfontpack.py`, and pinned TrueType `.ttf` files staged under `assets/fonts/` -> `\APEX\FONTS\` for Ring 0 / `GDI32.DLL` TrueType font enumeration and glyph rasterization (WO-M74.4):
+  - `DejaVuSans.ttf` (`abdc775b21b1bc470d50c97e790d276f2054b7504e56e5bd3e64f48d68582322`)
+  - `DejaVuSans-Bold.ttf` (`0d977336a6d5fba34eab8e3199eb218327161b5143749f802982c2bc34df0c96`)
+  - `DejaVuSansMono.ttf` (`0f5db4f1749979d961019838b160bec74abdf7f9eca69553fe1aa856bbff49a4`)
 
 ## 2. Adwaita Icon Theme
 - **Source:** GNOME Adwaita Icon Theme (`/usr/share/icons/Adwaita/`)
@@ -114,3 +117,15 @@ Paragon OS bundles pre-rasterized assets and downloads pinned, **unmodified** up
   - **Pinned Version:** `v5.116.0` (commit `433620b2c3523aa57e68ead5056492af3720341a`)
   - **Source Tarball:** `breeze-icons-5.116.0.tar.xz` (`https://download.kde.org/Attic/frameworks/5.116/breeze-icons-5.116.0.tar.xz`), SHA-256 `bd41fad0135606ce0a00a395aaf88cb0a7989f998cfb44cd6e0b777fb75bf3d2`
   - **License:** `LGPL-3.0-or-later` (`COPYING.LIB` and `COPYING-ICONS` retained alongside staged icons; POSIX symlinks deterministically flattened into `aliases.map` by `tools/m70_qt_style/stage_breeze_icons.py`).
+
+## 15. WO-M74.4 DejaVu Fonts 2.37 (TrueType System Fonts under `\APEX\FONTS\`)
+
+- **DejaVu Fonts `2.37` (`DejaVuSans.ttf`, `DejaVuSans-Bold.ttf`, `DejaVuSansMono.ttf`):**
+  - **Upstream Project:** DejaVu Fonts Project (`https://github.com/dejavu-fonts/dejavu-fonts`, derived from Bitstream Vera Fonts and Arev Fonts)
+  - **Pinned Version:** `version_2_37`
+  - **Combined Pinned Font Set SHA-256:** `8a3295e8809e48f058d046cf6b9a00597d710a81b7195937c103b76f1e595148`
+  - **Individual File SHA-256 Checksums:**
+    - `assets/fonts/DejaVuSans.ttf`: `abdc775b21b1bc470d50c97e790d276f2054b7504e56e5bd3e64f48d68582322`
+    - `assets/fonts/DejaVuSans-Bold.ttf`: `0d977336a6d5fba34eab8e3199eb218327161b5143749f802982c2bc34df0c96`
+    - `assets/fonts/DejaVuSansMono.ttf`: `0f5db4f1749979d961019838b160bec74abdf7f9eca69553fe1aa856bbff49a4`
+  - **License:** Permissive `Bitstream-Vera` / Arev Fonts license and Public Domain DejaVu modifications. Copyright (c) 2003 by Bitstream, Inc.; Copyright (c) 2006 by Tavmjong Bah. Permission is hereby granted, free of charge, to any person obtaining a copy of the fonts accompanying this license and associated documentation files, to reproduce and distribute the Font Software, including without limitation the rights to use, copy, merge, publish, distribute, and/or sell copies of the Font Software, subject to retaining the copyright and license notice and not selling the Font Software by itself.

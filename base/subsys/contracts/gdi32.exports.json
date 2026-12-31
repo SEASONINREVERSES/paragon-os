@@ -6,7 +6,7 @@
   "image_base": "0x18A000000",
   "ordinal_policy": "append_only_never_renumber_never_recycle",
   "ordinal_base": 1,
-  "high_water_mark": 53,
+  "high_water_mark": 54,
   "expected_section_count": 2,
   "expected_sections": [
     ".text",
@@ -280,6 +280,11 @@
     {
       "ordinal": 53,
       "name": "SwapBuffers",
+      "kind": "CODE"
+    },
+    {
+      "ordinal": 54,
+      "name": "GetCharWidthI",
       "kind": "CODE"
     }
   ]

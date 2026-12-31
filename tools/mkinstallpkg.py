@@ -292,6 +292,7 @@ def collect_repo_payload(
     _add_tree(repo_root / "assets" / "config", "\\APEX\\CONFIG")
     _add_tree(repo_root / "assets" / "themes" / "colors", "\\APEX\\PARAGON\\THEMES\\COLORS")
     _add_tree(repo_root / "assets" / "wallpapers", "\\APEX\\PARAGON\\WALLPAPERS")
+    _add_tree(repo_root / "assets" / "fonts", "\\APEX\\FONTS")
 
     # Only stage .DLL files from wine_dlls_dir and tier2_dlls_dir (skip JSON manifests & source tarballs)
     def _add_dll_dir(dll_dir: Path | None) -> None:
