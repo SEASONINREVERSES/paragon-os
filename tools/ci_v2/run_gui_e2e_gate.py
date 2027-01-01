@@ -669,12 +669,20 @@ def run_profile(
             pset_diff = count_region_diff(w, h, rgb_idle, rgb_pset, 80, 60, w - 80, h - 60)
             pset_text = analyze_text_strokes(w, h, rgb_pset, 80, 60, w - 80, h - 60, min_row_transitions=8)
 
-            # Close PARAGONSET via Alt+F4 and verify clean desktop repaint
+            # Close PARAGONSET via Alt+F4 and verify clean desktop + taskbar repaint
             sess_a.send_chord(["alt", "f4"])
             sess_a.wait_for("[PARAGONSET] CLEAN_EXIT=0", timeout=15.0, start_offset=log_mark)
             time.sleep(2.0)
+            sess_a.move_mouse(2, 2, w, h)
+            time.sleep(0.3)
             _, _, rgb_post_close, _ = snap(sess_a, "post_paragonset_close")
             post_close_chk = detect_legacy_apex_or_cutout(w, h, rgb_post_close)
+            # Tightened post-close check: compare desktop, Start-menu/PARAGONSET zone, and taskbar
+            # against the clean idle desktop (rgb_after_sweep, cursor parked at 2,2) to catch any
+            # stale white/gray PARAGONSET footer, Start menu, or taskbar ghosting.
+            post_close_desktop_diff = count_region_diff(w, h, rgb_after_sweep, rgb_post_close, 0, 0, w, h - 42, thresh=36)
+            post_close_startmenu_diff = count_region_diff(w, h, rgb_after_sweep, rgb_post_close, 0, max(0, h - 280), min(w, 420), h - 42, thresh=36)
+            post_close_taskbar_diff = count_region_diff(w, h, rgb_after_sweep, rgb_post_close, 0, h - 38, max(1, w - 140), h, thresh=36)
             shell_crashed_3 = "[PARAGONSHELL] CLEAN_EXIT" in sess_a.full_log()[log_mark:]
 
             inv3_pass = (
@@ -687,6 +695,9 @@ def run_profile(
                 and not pset_chk["legacy_apex_detected"]
                 and not post_close_chk["legacy_apex_detected"]
                 and not post_close_chk["cutout_detected"]
+                and post_close_desktop_diff <= 200
+                and post_close_startmenu_diff <= 100
+                and post_close_taskbar_diff <= 150
                 and not shell_crashed_3
             )
             report["invariants"]["inv3_start_menu_paragonset"] = {
@@ -699,6 +710,9 @@ def run_profile(
                 "pset_text": pset_text,
                 "pset_legacy_or_cutout": pset_chk,
                 "post_close_legacy_or_cutout": post_close_chk,
+                "post_close_desktop_diff": post_close_desktop_diff,
+                "post_close_startmenu_diff": post_close_startmenu_diff,
+                "post_close_taskbar_diff": post_close_taskbar_diff,
                 "shell_exited": shell_crashed_3,
             }
 
