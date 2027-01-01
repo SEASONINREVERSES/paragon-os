@@ -660,9 +660,9 @@ def run_profile(
             sess_a.click_mouse(210, h - 65, w, h)
             time.sleep(0.6)
 
-            # Wait up to 15s for PARAGONSET launch
-            launched = sess_a.wait_for("[PARAGONSHELL] LAUNCH_OK=", timeout=10.0, start_offset=log_mark)
-            pset_ready = sess_a.wait_for("[PARAGONSET] READY", timeout=20.0, start_offset=log_mark)
+            # Wait for PARAGONSET launch and full Qt5 DLL load/render under software TCG
+            launched = sess_a.wait_for("[PARAGONSHELL] LAUNCH_OK=", timeout=15.0, start_offset=log_mark)
+            pset_ready = sess_a.wait_for("[PARAGONSET] READY", timeout=65.0, start_offset=log_mark)
             time.sleep(1.5)
             _, _, rgb_pset, _ = snap(sess_a, "paragonset_open")
             pset_chk = detect_legacy_apex_or_cutout(w, h, rgb_pset)
@@ -671,6 +671,7 @@ def run_profile(
 
             # Close PARAGONSET via Alt+F4 and verify clean desktop repaint
             sess_a.send_chord(["alt", "f4"])
+            sess_a.wait_for("[PARAGONSET] CLEAN_EXIT=0", timeout=15.0, start_offset=log_mark)
             time.sleep(2.0)
             _, _, rgb_post_close, _ = snap(sess_a, "post_paragonset_close")
             post_close_chk = detect_legacy_apex_or_cutout(w, h, rgb_post_close)
@@ -712,7 +713,7 @@ def run_profile(
             time.sleep(0.3)
             sess_a.click_mouse(210, h - 81, w, h)
             time.sleep(0.6)
-            switched_top = sess_a.wait_for("[PARAGONSHELL] PRESET=top-bar-dock", timeout=15.0, start_offset=log_mark4)
+            switched_top = sess_a.wait_for("[PARAGONSHELL] PRESET=top-bar-dock", timeout=30.0, start_offset=log_mark4)
             time.sleep(2.0)
             _, _, rgb_top_dock, _ = snap(sess_a, "layout_top_bar_dock")
             top_dock_chk = detect_legacy_apex_or_cutout(w, h, rgb_top_dock)
@@ -729,7 +730,7 @@ def run_profile(
             time.sleep(0.3)
             sess_a.click_mouse(210, 139, w, h)
             time.sleep(0.6)
-            switched_back = sess_a.wait_for("[PARAGONSHELL] PRESET=windows-traditional", timeout=15.0, start_offset=log_mark4b)
+            switched_back = sess_a.wait_for("[PARAGONSHELL] PRESET=windows-traditional", timeout=30.0, start_offset=log_mark4b)
             time.sleep(1.5)
             _, _, rgb_win_trad, _ = snap(sess_a, "layout_windows_traditional")
             win_trad_chk = detect_legacy_apex_or_cutout(w, h, rgb_win_trad)
