@@ -170,6 +170,7 @@ PCSTR VideoGetFallbackReason(void) {
 static ULONG g_VideoPresentCount = 0U;
 #ifdef __x86_64__
 static M74_DIRTY_QUEUE g_VideoDirtyQueue;
+static M74_DIRTY_RECT  g_VideoDirtyRects[M74_DIRTY_DEFAULT_CAP];
 static BOOLEAN         g_VideoDirtyInit = FALSE;
 static ULONG           g_VideoBatchDepth = 0U;
 #endif
@@ -196,9 +197,17 @@ void VideoBeginPresentBatch(void) {
     if (!g_VideoDirtyInit) {
         LONG bw = (g_VideoMode.Width > 0U) ? (LONG)g_VideoMode.Width : 1024;
         LONG bh = (g_VideoMode.Height > 0U) ? (LONG)g_VideoMode.Height : 768;
-        if (M74DirtyQueueInit(&g_VideoDirtyQueue, M74_DIRTY_DEFAULT_CAP, (int32_t)bw, (int32_t)bh) == STATUS_SUCCESS) {
-            g_VideoDirtyInit = TRUE;
-        }
+        g_VideoDirtyQueue.Rects           = g_VideoDirtyRects;
+        g_VideoDirtyQueue.Capacity        = M74_DIRTY_DEFAULT_CAP;
+        g_VideoDirtyQueue.Count           = 0U;
+        g_VideoDirtyQueue.AllocBytes      = 0U;
+        g_VideoDirtyQueue.BoundsW         = (int32_t)bw;
+        g_VideoDirtyQueue.BoundsH         = (int32_t)bh;
+        g_VideoDirtyQueue.SubmittedRects  = 0U;
+        g_VideoDirtyQueue.CoalescedMerges = 0U;
+        g_VideoDirtyQueue.FlushedRects    = 0U;
+        g_VideoDirtyQueue.FlushCalls      = 0U;
+        g_VideoDirtyInit = TRUE;
     } else if (g_VideoMode.Width > 0U && g_VideoMode.Height > 0U) {
         M74DirtyQueueSetBounds(&g_VideoDirtyQueue, (int32_t)g_VideoMode.Width, (int32_t)g_VideoMode.Height);
     }
