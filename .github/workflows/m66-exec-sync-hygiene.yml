@@ -1,10 +1,6 @@
 name: M66 Executive Concurrency, Driver Primitives & Kernel Modularization
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

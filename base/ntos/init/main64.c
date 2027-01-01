@@ -3106,6 +3106,10 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
             uint8_t *wbuf = NULL;
             SIZE_T wsz = 0U;
             if (NT_SUCCESS(Fat32ReadWholeFile("\\APEX\\WINLOGON.EXE", &wbuf, &wsz)) && wbuf && wsz > 0U) {
+                if (!legacy_shell) {
+                    Win32kSetRing3ShellActive(TRUE);
+                }
+                FbconDeactivate();
                 NTSTATUS wex = STATUS_UNSUCCESSFUL;
                 (void)Ps64RunNativePeImageEx(wbuf, wsz, "WINLOGON.EXE", "WINLOGON.EXE", &wex);
                 ExFreePoolWithTag(wbuf, FAT_POOL_TAG);
@@ -3127,6 +3131,8 @@ void KiSystemStartup64(uint64_t multiboot_magic, uint64_t mbi_phys, uint64_t ker
                         if (VideoGetModeInfo()->HardwareBacked) {
                             Win32kShowSplashScreen();
                         }
+                        Win32kSetRing3ShellActive(TRUE);
+                        FbconDeactivate();
                         Hal64Puts("[RELEASE64] LIVE_BOOT_SHELL=\\APEX\\PARAGONSHELL.EXE\n");
                         NTSTATUS wex = STATUS_UNSUCCESSFUL;
                         (void)Ps64RunNativePeImageEx(wbuf, wsz, "WINLOGON.EXE",

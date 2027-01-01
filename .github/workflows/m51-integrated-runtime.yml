@@ -1,12 +1,6 @@
 name: M51 Integrated Out-of-the-Box Runtime CI
 
 on:
-  push:
-    branches:
-      - "m51-*"
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:

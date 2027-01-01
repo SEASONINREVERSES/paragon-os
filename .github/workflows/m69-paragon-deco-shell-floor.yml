@@ -1,10 +1,6 @@
 name: M69 Pre-Flight win32k & SHELL32 Styling Floor (paragon-deco, ARGB HCURSOR, Shell_NotifyIcon)
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

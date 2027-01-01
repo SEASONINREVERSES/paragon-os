@@ -1637,6 +1637,7 @@ int32_t ShowWindow(void *hwnd, int32_t nCmdShow) {
         return prev;
     }
     uint64_t vis = (nCmdShow == 0) ? 0ULL : 1ULL;
+    if (!vis && g_CaptureHwnd == ws->Hwnd) g_CaptureHwnd = 0ULL;
     if (vis) ws->NeedsPaint = 1U;
     (void)u32_syscall4(U32_SYSCALL_SHOW_WND, (uint64_t)(uintptr_t)hwnd, vis, 0ULL, 0ULL);
     if (ws->WndProc) {
@@ -1718,6 +1719,14 @@ static void u32_update_key_state(uint32_t msg, uint64_t wParam, uint64_t rawLPar
         g_KeyState[0x11] = g_KeyState[0xA2] = 0x00U;
         g_KeyState[0x12] = g_KeyState[0xA4] = 0x00U;
         g_KeyState[0x5B] = 0x00U;
+    } else if (msg == U32_WM_LBUTTONDOWN) {
+        g_KeyState[0x01] = 0x80U;
+    } else if (msg == U32_WM_LBUTTONUP) {
+        g_KeyState[0x01] = 0x00U;
+    } else if (msg == U32_WM_RBUTTONDOWN) {
+        g_KeyState[0x02] = 0x80U;
+    } else if (msg == U32_WM_RBUTTONUP) {
+        g_KeyState[0x02] = 0x00U;
     }
 }
 
@@ -1935,6 +1944,11 @@ int64_t DispatchMessageW(const MSG64 *lpMsg) {
                 } else if (cap->IsChild && cap->ParentHwnd == ws->Hwnd && cap->WndProc) {
                     return cap->WndProc((void *)(uintptr_t)cap->Hwnd, m, lpMsg->wParam,
                                         u32_pack_xy(mx - cap->X, my - cap->Y));
+                } else if (!cap->IsChild && cap->Hwnd != ws->Hwnd && cap->WndProc) {
+                    /* WO-M74.5: Redirect top-level SetCapture() mouse events (e.g. Qt5 QMenu
+                     * popups & submenus) to the capturing HWND in its client coordinates. */
+                    return cap->WndProc((void *)(uintptr_t)cap->Hwnd, m, lpMsg->wParam,
+                                        u32_pack_xy(lpMsg->pt.x - cap->X, lpMsg->pt.y - cap->Y));
                 }
             }
             U32_WND_SLOT *hit = u32_hit_test_child(ws->Hwnd, mx, my);
@@ -2652,12 +2666,18 @@ __attribute__((ms_abi))
 int32_t MoveWindow(void *hwnd, int32_t X, int32_t Y, int32_t nWidth, int32_t nHeight, int32_t bRepaint) {
     U32_WND_SLOT *ws = u32_find_wnd(hwnd);
     if (!ws) return 0;
+    int32_t moved = (ws->X != X || ws->Y != Y) ? 1 : 0;
+    int32_t sized = (ws->W != nWidth || ws->H != nHeight) ? 1 : 0;
     ws->X = X; ws->Y = Y; ws->W = nWidth; ws->H = nHeight;
     if (!ws->IsChild) {
         struct { int32_t X, Y, W, H; uint32_t Flags, Style, ExStyle; int32_t ZOrderOp; } req;
         req.X = X; req.Y = Y; req.W = nWidth; req.H = nHeight;
         req.Flags = 1U | 2U | 4U; req.Style = ws->Style; req.ExStyle = ws->ExStyle; req.ZOrderOp = 0;
         (void)u32_syscall4(U32_SYSCALL_SET_WND_POS, ws->Hwnd, (uint64_t)(uintptr_t)&req, 0ULL, 0ULL);
+        if (ws->WndProc) {
+            if (moved) (void)ws->WndProc(hwnd, 0x0003U /* WM_MOVE */, 0ULL, u32_pack_xy(ws->X, ws->Y));
+            if (sized) (void)ws->WndProc(hwnd, 0x0005U /* WM_SIZE */, 0ULL, u32_pack_xy(ws->W, ws->H));
+        }
     }
     if (bRepaint) InvalidateRect(hwnd, NULL, 1);
     return 1;
@@ -2667,9 +2687,16 @@ __attribute__((ms_abi))
 int32_t SetWindowPos(void *hwnd, void *hInsertAfter, int32_t X, int32_t Y, int32_t cx, int32_t cy, uint32_t uFlags) {
     U32_WND_SLOT *ws = u32_find_wnd(hwnd);
     if (!ws) return 0;
+    int32_t moved = 0, sized = 0;
     uint32_t kflags = 0U;
-    if ((uFlags & 0x0002U) == 0U) { ws->X = X; ws->Y = Y; kflags |= 1U | 2U; }   /* !SWP_NOMOVE */
-    if ((uFlags & 0x0001U) == 0U) { ws->W = cx; ws->H = cy; kflags |= 1U | 4U; } /* !SWP_NOSIZE */
+    if ((uFlags & 0x0002U) == 0U) { /* !SWP_NOMOVE */
+        moved = (ws->X != X || ws->Y != Y) ? 1 : 0;
+        ws->X = X; ws->Y = Y; kflags |= 1U | 2U;
+    }
+    if ((uFlags & 0x0001U) == 0U) { /* !SWP_NOSIZE */
+        sized = (ws->W != cx || ws->H != cy) ? 1 : 0;
+        ws->W = cx; ws->H = cy; kflags |= 1U | 4U;
+    }
     int32_t zop = 0;
     if ((uFlags & 0x0004U) == 0U) { /* !SWP_NOZORDER */
         intptr_t zi = (intptr_t)hInsertAfter;
@@ -2681,6 +2708,10 @@ int32_t SetWindowPos(void *hwnd, void *hInsertAfter, int32_t X, int32_t Y, int32
         req.X = ws->X; req.Y = ws->Y; req.W = ws->W; req.H = ws->H;
         req.Flags = kflags; req.Style = ws->Style; req.ExStyle = ws->ExStyle; req.ZOrderOp = zop;
         (void)u32_syscall4(U32_SYSCALL_SET_WND_POS, ws->Hwnd, (uint64_t)(uintptr_t)&req, 0ULL, 0ULL);
+    }
+    if (!ws->IsChild && ws->WndProc) {
+        if (moved) (void)ws->WndProc(hwnd, 0x0003U /* WM_MOVE */, 0ULL, u32_pack_xy(ws->X, ws->Y));
+        if (sized) (void)ws->WndProc(hwnd, 0x0005U /* WM_SIZE */, 0ULL, u32_pack_xy(ws->W, ws->H));
     }
     if ((uFlags & 0x0040U) != 0U) ShowWindow(hwnd, 5);        /* SWP_SHOWWINDOW */
     if ((uFlags & 0x0080U) != 0U) ShowWindow(hwnd, 0);        /* SWP_HIDEWINDOW */

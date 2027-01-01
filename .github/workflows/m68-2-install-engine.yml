@@ -1,10 +1,6 @@
 name: M68.2 — Multi-Bus Self-Contained Install Engine (BIOS + UEFI)
 
 on:
-  pull_request:
-    branches: [ main ]
-  push:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

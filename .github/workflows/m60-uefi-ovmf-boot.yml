@@ -1,10 +1,6 @@
 name: M60 Dual Legacy BIOS + UEFI OVMF Boot Qualification
 
 on:
-  push:
-    branches: [ main, "m60-*" ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

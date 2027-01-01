@@ -1,12 +1,6 @@
 name: M70 Qt 5.15.2 Styling Runtime (Qt5Svg, Breeze QStylePlugin & breeze-icons)
 
 on:
-  push:
-    branches:
-      - m70-qt-svg-breeze-assets
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:

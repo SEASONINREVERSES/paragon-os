@@ -1,0 +1,121 @@
+name: Paragon CI v2 — Layer 1 Fast Static & Unit Gate
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pr-fast:
+    name: Fast Static, ABI Contract, Zero-FP/SSE & Host ASan/UBSan Gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install toolchain dependencies
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc g++ gcc-multilib binutils nasm mtools dosfstools \
+            gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
+            python3 python3-pil fonts-dejavu-core curl xz-utils
+
+      - name: Run M31 Reuse Controls & Python self-tests
+        run: |
+          set -euo pipefail
+          python3 -B tools/verify_m31_reuse_controls.py --self-test
+          python3 -B tools/verify_m31_reuse_controls.py --repo-root .
+          python3 -B tools/build_release_bundle.py --self-test
+          python3 -B tools/ci_v2/run_gui_e2e_gate.py --self-test
+          python3 -B tools/m74_perf/run_m74_bench.py --self-test
+
+      - name: Run host unit tests (make host-check + ASan/UBSan + 32-bit loader checks)
+        run: |
+          set -euo pipefail
+          make -j$(nproc) host-check
+
+          mkdir -p build/host_asan build/host32
+          gcc -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Wall -Wextra -Werror -std=c11 -Ipublic/include \
+            tools/host_ldrtest.c lib/apex_ldr/ldr.c -o build/host_asan/host_ldrtest
+          gcc -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Wall -Wextra -Werror -std=c11 -Ipublic/include \
+            tools/host_ldrfuzz.c lib/apex_ldr/ldr.c -o build/host_asan/host_ldrfuzz
+          gcc -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Wall -Wextra -Werror -std=c11 -Ipublic/include -Ibase/ntos/mm \
+            tools/host_pe32test.c base/ntos/mm/pe.c -o build/host_asan/host_pe32test
+          ./build/host_asan/host_ldrtest
+          ./build/host_asan/host_ldrfuzz
+          ./build/host_asan/host_pe32test
+
+          gcc -m32 -O2 -Wall -Wextra -Werror -std=c11 -Ipublic/include \
+            tools/host_ldrtest.c lib/apex_ldr/ldr.c -o build/host32/host_ldrtest32
+          gcc -m32 -O2 -Wall -Wextra -Werror -std=c11 -Ipublic/include \
+            tools/host_ldrfuzz.c lib/apex_ldr/ldr.c -o build/host32/host_ldrfuzz32
+          gcc -m32 -O2 -Wall -Wextra -Werror -std=c11 -Ipublic/include -Ibase/ntos/mm \
+            tools/host_pe32test.c base/ntos/mm/pe.c -o build/host32/host_pe32test32
+          ./build/host32/host_ldrtest32
+          ./build/host32/host_ldrfuzz32
+          ./build/host32/host_pe32test32
+
+          # M74 SWAR + SSE2 + Sw74 + AtlasCache host ASan/UBSan suite
+          gcc -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Ipublic/include -DAPEX_HOST_BUILD -c windows/core/m67_win32k.c -o build/host_asan/m74_m67.o
+          gcc -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Ipublic/include -DAPEX_HOST_BUILD -c windows/core/paragon_deco.c -o build/host_asan/m74_deco.o
+          g++ -std=c++17 -O2 -g -msse2 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Ipublic/include -DAPEX_HOST_BUILD \
+            tools/m74_perf/host_m74_test.cpp lib/paragon_theme/atlas_cache.cpp \
+            build/host_asan/m74_m67.o build/host_asan/m74_deco.o \
+            -o build/host_asan/host_m74_test
+          ./build/host_asan/host_m74_test
+
+      - name: Build AMD64 kernel + PE32+ DLLs and enforce Standing Policy invariants
+        run: |
+          set -euo pipefail
+          bash tools/fetch_m16_xxd.sh
+          bash tools/fetch_m27_utils.sh
+          make -j$(nproc) ARCH=amd64 all
+
+          python3 -B - << 'PYEOF'
+          import glob, re, struct, subprocess, sys
+          from pathlib import Path
+
+          # 1. Zero FP/SSE/XMM instructions in Ring 0 compositing & video objects
+          obj_names = ["win32k.o", "m67_win32k.o", "paragon_deco.o", "bga_fb.o", "gop_fb.o", "virtio_gpu.o"]
+          bad = re.compile(r"\b(xmm\d+|ymm\d+|zmm\d+|mm\d+|st\(\d+\)|movaps|movups|movdqa|movdqu|movss|movsd|addss|addsd|mulss|mulsd|fld|fst|fadd|fmul)\b")
+          for name in obj_names:
+              matches = glob.glob(f"build/amd64/**/{name}", recursive=True)
+              assert matches, f"Missing Ring 0 object: {name}"
+              for obj in matches:
+                  out = subprocess.check_output(["objdump", "-d", obj], text=True)
+                  hits = [ln.strip() for ln in out.splitlines() if bad.search(ln)]
+                  if hits:
+                      print(f"[FAIL] FP/SSE/XMM instruction found in Ring 0 object {obj}:")
+                      for h in hits[:10]:
+                          print("  ", h)
+                      sys.exit(1)
+                  print(f"[PASS] Ring 0 zero-FP/SSE audit: {obj}")
+
+          # 2. Stateless 2-section GDI32.DLL invariant
+          b = Path("build/amd64/GDI32.DLL").read_bytes()
+          pe = struct.unpack_from("<I", b, 0x3C)[0]
+          nsect = struct.unpack_from("<H", b, pe + 6)[0]
+          opt_sz = struct.unpack_from("<H", b, pe + 20)[0]
+          sect_off = pe + 24 + opt_sz
+          names = [b[sect_off + i*40 : sect_off + i*40 + 8].rstrip(b"\x00").decode() for i in range(nsect)]
+          assert nsect == 2 and names == [".text", ".edata"], f"GDI32.DLL 2-section invariant violated: {names}"
+          print(f"[PASS] GDI32.DLL 2-section invariant: {names}")
+          PYEOF
+
+          # 3. Append-only WO 5 DLL export contracts
+          python3 -B tools/verify_dll_contracts.py --dir build/amd64

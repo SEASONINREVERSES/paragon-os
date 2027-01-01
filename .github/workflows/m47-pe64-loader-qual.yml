@@ -1,12 +1,6 @@
 name: M47 PE64 Loader, VMM & Storage Qualification
 
 on:
-  push:
-    branches:
-      - m47-pe64-loader-storage
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 env:

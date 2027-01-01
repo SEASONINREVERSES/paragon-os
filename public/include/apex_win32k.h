@@ -181,6 +181,8 @@ void      EngDrawText(LONG x, LONG y, PCSTR text, uint32_t fg_argb, uint32_t bg_
 uint32_t *EngBeginFrame(void);
 void      EngPresentFrame(uint32_t *saved_hw_fb);
 BOOLEAN   EngUpdateCursorOverlay(LONG prev_mx, LONG prev_my, LONG mx, LONG my, uint32_t accent);
+void      EngHideCursorOverlay(void);
+void      EngRestoreCursorOverlay(void);
 
 /* Desktop Shell & Service Control Manager */
 typedef NTSTATUS (*APEX_SHELL_LAUNCH_FN)(PCSTR path, NTSTATUS *out_exit, BOOLEAN *out_clean);

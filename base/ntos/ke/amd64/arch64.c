@@ -14,6 +14,7 @@
 #include "apex_iso9660.h"
 #include "apex_cm.h"
 #include "apex_win32k.h"
+#include "apex_usb.h"
 #include "apex_theme.h"
 #include "apex_font.h"
 #include "apex_ttf_gdi.h"
@@ -2100,6 +2101,9 @@ static BOOLEAN gui64_drain_ps2_input_locked(uint32_t pidx, BOOLEAN *out_moved,
     LONG last_my = g_LastDrainedMouseY;
     if (pidx >= MAX_USER_PROCS64) return FALSE;
 
+    /* Poll xHCI USB HID (tablet/mouse/keyboard) into the unified input queue */
+    UsbPollHid();
+
     /* Drain PS/2 mouse & keyboard events in strict IRQ sequence order so both
      * click-then-type (focus change before key) and type-then-click stay ordered. */
     for (;;) {
@@ -2174,27 +2178,33 @@ static BOOLEAN gui64_drain_ps2_input_locked(uint32_t pidx, BOOLEAN *out_moved,
                 gui64_push_msg_pt(dst_pidx, hit_hw, WM_MOUSEMOVE, wp_mk, lp_xy, (int32_t)mx, (int32_t)my);
             }
         } else if (kind == 2U) {
-            if (g_GuiMsgQ64[pidx].Count >= APEX64_GUI_MSG_CAP) break;
+            HWND active_hw = Win32kGetActiveWindow();
+            GUI64_WND *agw = (active_hw != 0) ? gui64_find_wnd_any(active_hw) : NULL;
+            uint32_t dst_pidx = pidx;
+            HWND target = g_GuiFocusHwnd64[pidx];
+            if (agw && agw->Visible && agw->OwnerProcIdx < MAX_USER_PROCS64) {
+                dst_pidx = agw->OwnerProcIdx;
+                target = active_hw;
+            } else if (target != 0 && !gui64_find_wnd(pidx, target)) {
+                target = 0;
+                g_GuiFocusHwnd64[pidx] = 0;
+            }
+            if (g_GuiMsgQ64[dst_pidx].Count >= APEX64_GUI_MSG_CAP) break;
             ULONG vk = 0, sc = 0;
             char ch = 0;
             UCHAR mods = 0;
             if (!Ps2PopKeyEventEx(&vk, &sc, &ch, &mods)) break;
             (void)ch;
-            HWND target = g_GuiFocusHwnd64[pidx];
-            if (target != 0 && !gui64_find_wnd(pidx, target)) {
-                target = 0;
-                g_GuiFocusHwnd64[pidx] = 0;
-            }
             if (target != 0) {
                 if (vk == 0x73U && (mods & PS2_MOD_ALT) != 0U) {
-                    gui64_push_msg(pidx, target, WM_CLOSE, 0ULL, 0ULL);
+                    gui64_push_msg(dst_pidx, target, WM_CLOSE, 0ULL, 0ULL);
                 } else {
                     uint64_t lp = ((uint64_t)(sc & 0xFFU) << 16) | 1ULL |
                                   (((uint64_t)(mods & 0x0FU)) << 32);
                     if ((mods & PS2_MOD_ALT) != 0U) lp |= 0x20000000ULL;
-                    gui64_push_msg(pidx, target, WM_KEYDOWN, (uint64_t)vk, lp);
-                    if (g_GuiMsgQ64[pidx].Count < APEX64_GUI_MSG_CAP) {
-                        gui64_push_msg(pidx, target, 0x0101U /* WM_KEYUP */, (uint64_t)vk,
+                    gui64_push_msg(dst_pidx, target, WM_KEYDOWN, (uint64_t)vk, lp);
+                    if (g_GuiMsgQ64[dst_pidx].Count < APEX64_GUI_MSG_CAP) {
+                        gui64_push_msg(dst_pidx, target, 0x0101U /* WM_KEYUP */, (uint64_t)vk,
                                        (lp & 0xFFFFFFFFULL) | 0xC0000000ULL);
                     }
                 }
@@ -2307,7 +2317,9 @@ static void gui64_cleanup_proc(uint32_t pidx) {
     }
     if (g_ShellHookOwnerProcIdx == pidx) {
         g_ShellHookOwnerProcIdx = MAX_USER_PROCS64;
-        Win32kSetRing3ShellActive(FALSE);
+        if (!ShellIsReleaseMode()) {
+            Win32kSetRing3ShellActive(FALSE);
+        }
     }
     g_GuiMsgQ64[pidx].Head  = 0U;
     g_GuiMsgQ64[pidx].Tail  = 0U;
@@ -2315,6 +2327,11 @@ static void gui64_cleanup_proc(uint32_t pidx) {
     g_GuiFocusHwnd64[pidx]  = 0;
     if (destroyed_any && VideoGetModeInfo()->HardwareBacked) {
         Win32kCompositeDesktop();
+        for (uint32_t op = 0U; op < MAX_USER_PROCS64; ++op) {
+            if (op != pidx && g_UserProcs64[op].InUse) {
+                gui64_mark_all_visible_dirty(op);
+            }
+        }
     }
 }
 
@@ -2930,7 +2947,9 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                 }
                 if (VideoGetModeInfo()->HardwareBacked) {
                     Win32kCompositeDesktop();
-                    gui64_mark_all_visible_dirty(pidx);
+                    for (uint32_t op = 0; op < MAX_USER_PROCS64; ++op) {
+                        gui64_mark_all_visible_dirty(op);
+                    }
                 }
                 return STATUS_SUCCESS;
             }
@@ -3063,7 +3082,9 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                     }
                     if (was_vis && VideoGetModeInfo()->HardwareBacked) {
                         Win32kCompositeDesktop();
-                        gui64_mark_all_visible_dirty(pidx);
+                        for (uint32_t op = 0; op < MAX_USER_PROCS64; ++op) {
+                            gui64_mark_all_visible_dirty(op);
+                        }
                     }
                 }
                 return STATUS_SUCCESS;
@@ -3140,6 +3161,7 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                     if (VideoGetModeInfo()->HardwareBacked &&
                         Win32kGetWindowClientRect(dc->Hwnd, &cx, &cy, &cw, &ch) &&
                         cw > 0 && ch > 0) {
+                        EngRestoreCursorOverlay();
                         VideoPresentRect(cx, cy, cw, ch);
                     }
                 } else if (a1 == 1ULL) {
@@ -3358,7 +3380,22 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                     }
                 }
                 if (!ready) {
-                    __asm__ __volatile__ ("sti; hlt" ::: "memory");
+                    __asm__ __volatile__ ("sti" ::: "memory");
+                    uint32_t cur = g_CurUserThreadIdx64;
+                    if (frame && g_InUser64 && cur < MAX_USER_THREADS64 && g_UserThreads64[cur].Active) {
+                        KLOCK_STATE64 ls;
+                        Ke64AcquireSpinLockIrqSave(&g_SchedLock64, DISPATCH_LEVEL, &ls);
+                        PS64_USER_THREAD *t = &g_UserThreads64[cur];
+                        ps64_snapshot_frame_to_thread(t, frame);
+                        ps64_clear_thread_wait(t);
+                        t->State      = THR64_BLOCKED_SLEEP;
+                        t->HasTimeout = TRUE;
+                        t->WakeTick   = g_BspPcr64.TickCount + 1ULL;
+                        t->WaitSeq    = g_NextWaitSeq64++;
+                        uint64_t cur_cr3 = t->Cr3Phys;
+                        ps64_switch_or_idle_noreturn(&ls, cur, cur_cr3, TRUE);
+                    }
+                    __asm__ __volatile__ ("hlt" ::: "memory");
                 } else {
                     __asm__ __volatile__ ("sti" ::: "memory");
                     if (need_recomp && VideoGetModeInfo()->HardwareBacked) {
@@ -3645,6 +3682,7 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                 SIZE_T src_bytes = (SIZE_T)src_bm->Width * (SIZE_T)src_bm->Height * 4U;
                 if (!dst_dc->IsMemDc) {
                     volatile BOOLEAN ok = TRUE;
+                    EngHideCursorOverlay();
                     APEX_TRY {
                         ProbeForRead((const void *)(uintptr_t)src_bm->UserVa, src_bytes, 4U);
                         Win32kBlitBufferClipped(dst_dc->Hwnd,
@@ -3657,6 +3695,7 @@ static int64_t ki_dispatch_syscall64_impl(uint64_t ordinal, uint64_t a0, uint64_
                     } APEX_EXCEPT(EXCEPTION_EXECUTE_HANDLER) {
                         ok = FALSE;
                     } APEX_END;
+                    EngRestoreCursorOverlay();
                     return ok ? STATUS_SUCCESS : STATUS_ACCESS_VIOLATION;
                 }
 

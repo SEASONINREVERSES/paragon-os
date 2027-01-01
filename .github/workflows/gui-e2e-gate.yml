@@ -1,0 +1,298 @@
+name: Paragon CI v2 — Layer 2+3 Real-User GUI E2E & Proof Bundle Gate
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      timeout_seconds:
+        description: 'Per-phase QEMU timeout in seconds'
+        required: false
+        default: '240'
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  BUILD_CONTAINER: ghcr.io/seasoninreverses/apex-os-build@sha256:b725d44aa8be14a2413cf87c458ecbd2fcff080c9c7c076d110a24d703eab596
+  SOURCE_DATE_EPOCH: '1796515200'
+
+jobs:
+  build-windows-ux-bundle:
+    name: Build Shipping Windows UX Bundle (PARAGONSHELL, PARAGONSET, PRGNMON, Breeze)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache official Qt 5.15.2 win64_mingw81 & MinGW 8.1.0
+        id: cache-qt
+        uses: actions/cache@v4
+        with:
+          path: C:\QtM49
+          key: win64-qt-5.15.2-mingw81-v1
+
+      - name: Install official ICU-free Qt 5.15.2 win64_mingw81 + MinGW 8.1.0 via aqtinstall
+        if: steps.cache-qt.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade aqtinstall
+          python -m aqt install-qt windows desktop 5.15.2 win64_mingw81 -O C:\QtM49
+          python -m aqt install-tool windows desktop tools_mingw qt.tools.win64_mingw810 -O C:\QtM49
+
+      - name: Cache pinned upstream plasma/breeze 5.27.11 & zlib 1.3.2
+        id: cache-upstream
+        uses: actions/cache@v4
+        with:
+          path: C:\M70Upstream
+          key: m70-breeze-5.27.11-zlib-1.3.2-v1
+
+      - name: Fetch & SHA-256 verify upstream breeze 5.27.11 & zlib 1.3.2
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\M70Upstream | Out-Null
+          $breeze = "C:\M70Upstream\breeze-5.27.11.tar.xz"
+          if (-not (Test-Path $breeze)) {
+            curl.exe -fsSL --retry 3 "https://download.kde.org/Attic/plasma/5.27.11/breeze-5.27.11.tar.xz" -o $breeze
+          }
+          if ((Get-FileHash -Algorithm SHA256 $breeze).Hash.ToLower() -ne "14756a2fe5bc3db11ca954ff0df9b98e8d78ada4b231111780c42ee627dd4cab") {
+            throw "breeze-5.27.11.tar.xz SHA-256 mismatch"
+          }
+          $zlib = "C:\M70Upstream\zlib-1.3.2.tar.gz"
+          if (-not (Test-Path $zlib)) {
+            curl.exe -fsSL --retry 3 "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz" -o $zlib
+          }
+          if ((Get-FileHash -Algorithm SHA256 $zlib).Hash.ToLower() -ne "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16") {
+            throw "zlib-1.3.2.tar.gz SHA-256 mismatch"
+          }
+          if (-not (Test-Path "C:\M70Upstream\zlib-1.3.2\inflate.c")) {
+            tar.exe -xzf $zlib -C C:\M70Upstream
+          }
+
+      - name: Build Paragon UX apps & Breeze runtime
+        shell: pwsh
+        run: |
+          $env:SOURCE_DATE_EPOCH = "1735257600"
+          python -B tools/m72_apps/build_m72_win_bundle.py `
+            --breeze-tarball "C:\M70Upstream\breeze-5.27.11.tar.xz" `
+            --zlib-dir "C:\M70Upstream\zlib-1.3.2" `
+            --qt-dir "C:\QtM49\5.15.2\mingw81_64" `
+            --mingw-dir "C:\QtM49\Tools\mingw810_64" `
+            --out-dir "build\ci-v2-win-bundle"
+
+      - name: Upload Windows UX bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-v2-win-ux-bundle
+          path: build/ci-v2-win-bundle
+          retention-days: 7
+
+  build-shipping-iso:
+    name: Build Exact Unmodified Shipping ISO (Zero Test Flags)
+    needs: [build-windows-ux-bundle]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Login to GHCR and pull digest-pinned build container
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download Windows UX bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-v2-win-ux-bundle
+          path: build/ci-v2-win-bundle
+
+      - name: Cache verified upstream KDE breeze-icons 5.116.0 tarball
+        uses: actions/cache@v4
+        with:
+          path: third_party/breeze-icons-dist
+          key: ${{ runner.os }}-breeze-icons-5.116.0-v1
+
+      - name: Fetch, SHA-256 verify & stage curated breeze-icons 5.116.0
+        run: |
+          set -euo pipefail
+          mkdir -p third_party/breeze-icons-dist build/ci-v2-breeze-icons
+          ICONS_TAR="third_party/breeze-icons-dist/breeze-icons-5.116.0.tar.xz"
+          if [ ! -f "${ICONS_TAR}" ]; then
+            curl -fsSL --retry 3 "https://download.kde.org/Attic/frameworks/5.116/breeze-icons-5.116.0.tar.xz" -o "${ICONS_TAR}"
+          fi
+          echo "bd41fad0135606ce0a00a395aaf88cb0a7989f998cfb44cd6e0b777fb75bf3d2  ${ICONS_TAR}" | sha256sum -c -
+          python3 -B tools/m70_qt_style/stage_breeze_icons.py \
+            --tarball "${ICONS_TAR}" \
+            --out-dir build/ci-v2-breeze-icons/breeze-icons
+
+      - name: Cache verified upstream GNU GRUB 2.14 source tarball
+        uses: actions/cache@v4
+        with:
+          path: third_party/grub-2.14-dist
+          key: ${{ runner.os }}-grub-2.14-dist-bc8d3c73535b-v1
+
+      - name: Pre-fetch & verify declared upstream inputs
+        run: |
+          set -euo pipefail
+          bash tools/fetch_m16_xxd.sh
+          bash tools/fetch_m27_utils.sh
+          bash tools/fetch_m44_grub.sh --verify-only --cache-dir "$PWD/third_party/grub-2.14-dist"
+
+      - name: Build exact shipping ISO & 512 MiB disk template in digest-pinned container
+        run: |
+          set -euo pipefail
+          VER="$(tr -d ' \r\n' < VERSION)"
+          SOURCE_SHA="$(git rev-parse HEAD)"
+          APEX_BUILD_ID="git-${SOURCE_SHA}"
+          docker pull "${BUILD_CONTAINER}"
+          docker run --rm --network=none \
+            -e SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" \
+            -e APEX_BUILD_ID="${APEX_BUILD_ID}" \
+            -e TZ=UTC \
+            -e VER="${VER}" \
+            -v "${PWD}:/work" \
+            -v "${PWD}/build/ci-v2-win-bundle/bundle:/ux-bundle:ro" \
+            -v "${PWD}/build/ci-v2-breeze-icons:/breeze-icons-root:ro" \
+            -w /work \
+            "${BUILD_CONTAINER}" \
+            bash -euo pipefail -c '
+              bash tools/fetch_m44_grub.sh \
+                --prefix /work/third_party/grub-2.14-prefix \
+                --cache-dir /work/third_party/grub-2.14-dist
+              export PATH="/work/third_party/grub-2.14-prefix/bin:$PATH"
+
+              make -j$(nproc) ARCH=amd64 all
+              python3 -B tools/m48_wine/build_wine_dlls.py --repo-root /work --out-dir /work/build/ci-v2-wine-dlls
+              python3 -B tools/m49_qt/build_tier2_dlls.py --repo-root /work --out-dir /work/build/ci-v2-tier2-dlls
+
+              OUT_DIR="build/ci-v2-release"
+              rm -rf "${OUT_DIR}"
+              python3 -B tools/build_release_bundle.py \
+                --repo-root . \
+                --build-dir build/amd64 \
+                --out-dir "${OUT_DIR}" \
+                --disk-size-mib 512 \
+                --wine-dlls-dir /work/build/ci-v2-wine-dlls \
+                --tier2-dlls-dir /work/build/ci-v2-tier2-dlls \
+                --ux-bundle-dir /ux-bundle \
+                --breeze-icons-dir /breeze-icons-root/breeze-icons \
+                --require-integrated
+              (cd "${OUT_DIR}" && sha256sum -c "apex-os-v${VER}-SHA256SUMS.txt")
+              cp "${OUT_DIR}/apex-os-v${VER}-amd64.iso" "${OUT_DIR}/shipping-amd64.iso"
+              cp "${OUT_DIR}/apex-os-v${VER}-disk-template.img" "${OUT_DIR}/shipping-disk-template.img"
+            '
+
+      - name: Upload exact shipping ISO & disk template
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-v2-shipping-media
+          path: |
+            build/ci-v2-release/shipping-amd64.iso
+            build/ci-v2-release/shipping-disk-template.img
+            build/ci-v2-release/apex-os-v*-SHA256SUMS.txt
+          retention-days: 7
+
+  gui-e2e-gate:
+    name: GUI E2E + Installer/GRUB Gate (${{ matrix.profile }})
+    needs: [build-shipping-iso]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [limbo-512m-std, uefi-1024m-virtio]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download exact shipping ISO & disk template
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-v2-shipping-media
+          path: build/ci-v2-release
+
+      - name: Install QEMU, OVMF, ffmpeg, Pillow & fonts
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 ovmf ffmpeg python3 python3-pil fonts-dejavu-core mtools dosfstools
+
+      - name: Run Paragon CI v2 5-Invariant GUI E2E Gate (${{ matrix.profile }})
+        id: e2e
+        continue-on-error: true
+        env:
+          PROFILE: ${{ matrix.profile }}
+          TIMEOUT_SEC: ${{ inputs.timeout_seconds || '240' }}
+        run: |
+          set -euo pipefail
+          python3 -B tools/ci_v2/run_gui_e2e_gate.py --self-test
+          python3 -B tools/ci_v2/run_gui_e2e_gate.py \
+            --profile "${PROFILE}" \
+            --iso build/ci-v2-release/shipping-amd64.iso \
+            --disk-template build/ci-v2-release/shipping-disk-template.img \
+            --out-dir "build/ci-v2-out/${PROFILE}" \
+            --timeout "${TIMEOUT_SEC}"
+
+      - name: Write Layer 3 Proof Bundle Summary to GITHUB_STEP_SUMMARY
+        if: always()
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          python3 -B - << 'PYEOF'
+          import json, os
+          from pathlib import Path
+
+          profile = os.environ["PROFILE"]
+          out_dir = Path("build/ci-v2-out") / profile
+          report_path = out_dir / f"gui_e2e_report_{profile}.json"
+          summary_path = Path(os.environ["GITHUB_STEP_SUMMARY"])
+
+          lines = [f"## Paragon CI v2 — `{profile}` Proof Bundle", ""]
+          if report_path.is_file():
+              rep = json.loads(report_path.read_text(encoding="utf-8"))
+              verdict = "PASS (GREEN)" if rep.get("passed") else "FAIL (RED)"
+              lines.append(f"**Overall Verdict:** `{verdict}`  |  **ISO SHA-256:** `{rep.get('iso_sha256', '')[:16]}...`")
+              lines.append("")
+              lines.append("| Invariant | Status | Details |")
+              lines.append("|---|---|---|")
+              for inv_name, inv in rep.get("invariants", {}).items():
+                  st = "PASS" if inv.get("passed") else "FAIL"
+                  detail = inv.get("detail") or ", ".join(inv.get("failures", [])) or "OK"
+                  detail = str(detail).replace("|", "\\|")[:180]
+                  lines.append(f"| `{inv_name}` | **{st}** | {detail} |")
+              lines.append("")
+              lines.append(f"**Proof Artifacts:** `proof_{profile}.mp4`, `contact_sheet_{profile}.png`, `gui_e2e_report_{profile}.json` (download from workflow artifacts below).")
+          else:
+              lines.append(f"**ERROR:** Report `{report_path}` was not produced.")
+          with summary_path.open("a", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          PYEOF
+
+      - name: Upload Layer 3 Human-Eyes Proof Bundle (MP4, Contact Sheet, Report & Logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: paragon-ci-v2-proof-${{ matrix.profile }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            build/ci-v2-out/${{ matrix.profile }}/proof_${{ matrix.profile }}.mp4
+            build/ci-v2-out/${{ matrix.profile }}/contact_sheet_${{ matrix.profile }}.png
+            build/ci-v2-out/${{ matrix.profile }}/gui_e2e_report_${{ matrix.profile }}.json
+            build/ci-v2-out/${{ matrix.profile }}/*.log
+
+      - name: Enforce GUI E2E Gate verdict
+        if: steps.e2e.outcome != 'success'
+        run: |
+          echo "[CI_V2] FAIL: One or more Paragon CI v2 invariants failed on ${{ matrix.profile }}. Inspect paragon-ci-v2-proof-${{ matrix.profile }} artifacts."
+          exit 1

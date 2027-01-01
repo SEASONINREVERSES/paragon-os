@@ -1,10 +1,6 @@
 name: M68.3 — Graphical Installer Overhaul & Ring 3 First-Boot OOBE
 
 on:
-  push:
-    branches: [ main, m68-3-installer-oobe-ui ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

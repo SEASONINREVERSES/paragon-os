@@ -24,6 +24,7 @@
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 #include <QtCore/QTimer>
+#include <QtGui/QCloseEvent>
 #include <QtGui/QColor>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QPainter>
@@ -227,7 +228,10 @@ public:
         QObject::connect(btnReset,  &QPushButton::clicked, this, [this]() { resetToDefaults(); });
         QObject::connect(btnApply,  &QPushButton::clicked, this, [this]() { applyAndPersistAll(); });
         QObject::connect(btnClose,  &QPushButton::clicked, this, [this]() {
-            settingsLog(QStringLiteral("[PARAGONSET] CLEAN_EXIT=0"));
+            if (!m_loggedExit) {
+                m_loggedExit = true;
+                settingsLog(QStringLiteral("[PARAGONSET] CLEAN_EXIT=0"));
+            }
             m_app.quit();
         });
 
@@ -442,11 +446,23 @@ protected:
             return;
         }
         if (ke->key() == Qt::Key_Escape) {
-            settingsLog(QStringLiteral("[PARAGONSET] CLEAN_EXIT=0"));
+            if (!m_loggedExit) {
+                m_loggedExit = true;
+                settingsLog(QStringLiteral("[PARAGONSET] CLEAN_EXIT=0"));
+            }
             m_app.quit();
             return;
         }
         QMainWindow::keyPressEvent(ke);
+    }
+
+    void closeEvent(QCloseEvent *ce) override {
+        if (!m_loggedExit) {
+            m_loggedExit = true;
+            settingsLog(QStringLiteral("[PARAGONSET] CLEAN_EXIT=0"));
+        }
+        if (ce) ce->accept();
+        m_app.quit();
     }
 
 private:
@@ -658,6 +674,7 @@ private:
     QSpinBox *m_cursorSizeSpin = nullptr;
     QComboBox *m_presetCombo = nullptr;
     QListWidget *m_widgetList = nullptr;
+    bool m_loggedExit = false;
 };
 
 int main(int argc, char *argv[]) {

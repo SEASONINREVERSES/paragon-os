@@ -1,10 +1,6 @@
 name: M63 NVMe & PCIe ECAM/MCFG Qualification (QEMU Q35)
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
 
 jobs:

@@ -1,10 +1,7 @@
 name: M56 Win NT Compatibility Wave (CSPRNG, BCRYPT, CRYPT32, NTDLL, ADVAPI32) CI
 
 on:
-  push:
-    branches: ["main", "m56-*"]
-  pull_request:
-    branches: ["main"]
+  workflow_dispatch:
 
 jobs:
   m56-winnt-compat:

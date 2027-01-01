@@ -1,9 +1,6 @@
 name: M46 Virtio-GPU 2D & BGA Fallback Qualification
 
 on:
-  push:
-    branches:
-      - m46-virtio-gpu-2d
   workflow_dispatch:
 
 env:

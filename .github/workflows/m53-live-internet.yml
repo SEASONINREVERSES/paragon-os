@@ -1,10 +1,7 @@
 name: M53 Live Internet & Ring 3 WinSock2 CI
 
 on:
-  push:
-    branches: ["main", "m53-*"]
-  pull_request:
-    branches: ["main"]
+  workflow_dispatch:
 
 jobs:
   m53-live-internet:

@@ -1,10 +1,7 @@
 name: M59 ATAPI CD-ROM & ISO9660 (D:\)
 
 on:
-  push:
-    branches: [ main, "m59-*" ]
-  pull_request:
-    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   m59-atapi-cdrom-iso9660:

@@ -47,6 +47,13 @@ static BOOLEAN    g_BackbufferValid = FALSE;
 static LONG       g_LastCursorX     = -1;
 static LONG       g_LastCursorY     = -1;
 static BOOLEAN    g_Ring3ShellActive = FALSE;
+#define WIN32K_CURSOR_SAVE_MAX 64
+static uint32_t   g_CursorSaveUnder[WIN32K_CURSOR_SAVE_MAX * WIN32K_CURSOR_SAVE_MAX];
+static BOOLEAN    g_CursorSaveValid = FALSE;
+static LONG       g_CursorSaveX     = 0;
+static LONG       g_CursorSaveY     = 0;
+static LONG       g_CursorSaveW     = 0;
+static LONG       g_CursorSaveH     = 0;
 
 static BOOLEAN wnd_is_frameless(const WND_OBJECT *w) {
     if (!w || w->Style == 0U) return FALSE;
@@ -579,13 +586,88 @@ static void draw_context_menu(const APEX_THEME *th) {
     }
 }
 
+static void cursor_restore_save_under_locked(uint32_t *hw_fb, LONG sw, LONG sh,
+                                           LONG *out_x, LONG *out_y, LONG *out_w, LONG *out_h) {
+    if (out_x) *out_x = 0;
+    if (out_y) *out_y = 0;
+    if (out_w) *out_w = 0;
+    if (out_h) *out_h = 0;
+    if (!g_CursorSaveValid || !hw_fb || sw <= 0 || sh <= 0) return;
+    LONG x0 = g_CursorSaveX;
+    LONG y0 = g_CursorSaveY;
+    LONG w  = g_CursorSaveW;
+    LONG h  = g_CursorSaveH;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (w > WIN32K_CURSOR_SAVE_MAX) w = WIN32K_CURSOR_SAVE_MAX;
+    if (h > WIN32K_CURSOR_SAVE_MAX) h = WIN32K_CURSOR_SAVE_MAX;
+    if (x0 + w > sw) w = sw - x0;
+    if (y0 + h > sh) h = sh - y0;
+    for (LONG row = 0; row < h; ++row) {
+        uint32_t *dst = &hw_fb[(y0 + row) * sw + x0];
+        const uint32_t *src = &g_CursorSaveUnder[row * WIN32K_CURSOR_SAVE_MAX];
+        for (LONG col = 0; col < w; ++col) {
+            dst[col] = src[col];
+        }
+    }
+    g_CursorSaveValid = FALSE;
+    if (out_x) *out_x = x0;
+    if (out_y) *out_y = y0;
+    if (out_w) *out_w = w;
+    if (out_h) *out_h = h;
+}
+
+static void cursor_capture_save_under_locked(const uint32_t *hw_fb, LONG sw, LONG sh,
+                                           LONG x0, LONG y0, LONG w, LONG h) {
+    g_CursorSaveValid = FALSE;
+    if (!hw_fb || sw <= 0 || sh <= 0 || w <= 0 || h <= 0) return;
+    if (x0 < 0) { w += x0; x0 = 0; }
+    if (y0 < 0) { h += y0; y0 = 0; }
+    if (x0 >= sw || y0 >= sh || w <= 0 || h <= 0) return;
+    if (x0 + w > sw) w = sw - x0;
+    if (y0 + h > sh) h = sh - y0;
+    if (w > WIN32K_CURSOR_SAVE_MAX) w = WIN32K_CURSOR_SAVE_MAX;
+    if (h > WIN32K_CURSOR_SAVE_MAX) h = WIN32K_CURSOR_SAVE_MAX;
+    for (LONG row = 0; row < h; ++row) {
+        const uint32_t *src = &hw_fb[(y0 + row) * sw + x0];
+        uint32_t *dst = &g_CursorSaveUnder[row * WIN32K_CURSOR_SAVE_MAX];
+        for (LONG col = 0; col < w; ++col) {
+            dst[col] = src[col];
+        }
+    }
+    g_CursorSaveX = x0;
+    g_CursorSaveY = y0;
+    g_CursorSaveW = w;
+    g_CursorSaveH = h;
+    g_CursorSaveValid = TRUE;
+}
+
+void EngHideCursorOverlay(void) {
+    PVIDEO_MODE_INFO vm = VideoGetModeInfo();
+    if (!vm || !vm->Framebuffer || vm->Framebuffer == g_Backbuffer) return;
+    if (!g_CursorSaveValid) return;
+    cursor_restore_save_under_locked(vm->Framebuffer, (LONG)vm->Width, (LONG)vm->Height,
+                                     NULL, NULL, NULL, NULL);
+}
+
+void EngRestoreCursorOverlay(void) {
+    if (g_LastCursorX < 0 || g_LastCursorY < 0) return;
+    PVIDEO_MODE_INFO vm = VideoGetModeInfo();
+    if (!vm || !vm->Framebuffer || vm->Framebuffer == g_Backbuffer) return;
+    const APEX_THEME *th = ThemeGetActive();
+    (void)EngUpdateCursorOverlay(-1, -1, g_LastCursorX, g_LastCursorY,
+                                 th ? th->AccentColor : 0xFF38BDF8U);
+}
+
 uint32_t *EngBeginFrame(void) {
     PVIDEO_MODE_INFO vm = VideoGetModeInfo();
     if (!vm || !vm->Framebuffer) return NULL;
     if (vm->Width > 0U && vm->Height > 0U && (vm->Width * vm->Height) <= WIN32K_MAX_BACKBUF_PIXELS && vm->Framebuffer != g_Backbuffer) {
+        EngHideCursorOverlay();
         uint32_t *hw_fb = vm->Framebuffer;
         vm->Framebuffer = g_Backbuffer;
         g_BackbufferValid = FALSE;
+        g_CursorSaveValid = FALSE;
         g_LastCursorX = -1;
         g_LastCursorY = -1;
         return hw_fb;
@@ -603,25 +685,28 @@ void EngPresentFrame(uint32_t *saved_hw_fb) {
         saved_hw_fb[i] = g_Backbuffer[i];
     }
     g_BackbufferValid = TRUE;
+    g_CursorSaveValid = FALSE;
     g_LastCursorX = -1;
     g_LastCursorY = -1;
     VideoPresentFull();
 }
 
 BOOLEAN EngUpdateCursorOverlay(LONG prev_mx, LONG prev_my, LONG mx, LONG my, uint32_t accent) {
+    (void)prev_mx;
+    (void)prev_my;
     PVIDEO_MODE_INFO vm = VideoGetModeInfo();
     if (!vm || !vm->Framebuffer || vm->Framebuffer == g_Backbuffer) return FALSE;
-    if (vm->Width == 0U || vm->Height == 0U || (vm->Width * vm->Height) > WIN32K_MAX_BACKBUF_PIXELS || !g_BackbufferValid) {
-        if (prev_mx < 0 && prev_my < 0) {
-            draw_cursor(mx, my, accent);
-            g_LastCursorX = mx;
-            g_LastCursorY = my;
-            return TRUE;
-        }
-        return FALSE;
-    }
-    LONG rx = (g_LastCursorX >= 0) ? g_LastCursorX : prev_mx;
-    LONG ry = (g_LastCursorY >= 0) ? g_LastCursorY : prev_my;
+    if (vm->Width == 0U || vm->Height == 0U) return FALSE;
+
+    uint32_t *hw_fb = vm->Framebuffer;
+    LONG sw = (LONG)vm->Width;
+    LONG sh = (LONG)vm->Height;
+
+    /* 1. Restore live hw_fb pixels saved under the previous cursor position (never stale g_Backbuffer) */
+    LONG ox = 0, oy = 0, ow = 0, oh = 0;
+    cursor_restore_save_under_locked(hw_fb, sw, sh, &ox, &oy, &ow, &oh);
+
+    /* 2. Query active cursor dimensions and capture fresh save-under from live hw_fb */
     LONG cw = 10, ch = 12, chx = 0, chy = 0;
 #ifdef __x86_64__
     uint64_t argb_cur = M69CursorGetActive();
@@ -635,31 +720,18 @@ BOOLEAN EngUpdateCursorOverlay(LONG prev_mx, LONG prev_my, LONG mx, LONG my, uin
         }
     }
 #endif
-    if (rx >= 0 && ry >= 0) {
-        LONG x0 = rx - chx; if (x0 < 0) x0 = 0;
-        LONG y0 = ry - chy; if (y0 < 0) y0 = 0;
-        LONG x1 = rx - chx + cw; if (x1 > (LONG)vm->Width) x1 = (LONG)vm->Width;
-        LONG y1 = ry - chy + ch; if (y1 > (LONG)vm->Height) y1 = (LONG)vm->Height;
-        uint32_t *hw_fb = vm->Framebuffer;
-        LONG stride = (LONG)vm->Width;
-        for (LONG py = y0; py < y1; ++py) {
-            LONG off = py * stride;
-            for (LONG px = x0; px < x1; ++px) {
-                hw_fb[off + px] = g_Backbuffer[off + px];
-            }
-        }
-    }
+    cursor_capture_save_under_locked(hw_fb, sw, sh, mx - chx, my - chy, cw, ch);
+
+    /* 3. Composite cursor onto hw_fb and present old + new bounding rects */
 #ifdef __x86_64__
     if (argb_cur != 0ULL) {
         int32_t dx = 0, dy = 0, dw = 0, dh = 0;
-        if (M69CursorCompositeToBuffer(vm->Framebuffer, (int32_t)vm->Width, (int32_t)vm->Height,
+        if (M69CursorCompositeToBuffer(hw_fb, (int32_t)sw, (int32_t)sh,
                                        (int32_t)mx, (int32_t)my, &dx, &dy, &dw, &dh)) {
             g_LastCursorX = mx;
             g_LastCursorY = my;
             VideoBeginPresentBatch();
-            if (rx >= 0 && ry >= 0) {
-                VideoPresentRect(rx - chx, ry - chy, cw, ch);
-            }
+            if (ow > 0 && oh > 0) VideoPresentRect(ox, oy, ow, oh);
             VideoPresentRect(dx, dy, dw, dh);
             VideoEndPresentBatch();
             return TRUE;
@@ -670,9 +742,7 @@ BOOLEAN EngUpdateCursorOverlay(LONG prev_mx, LONG prev_my, LONG mx, LONG my, uin
     g_LastCursorX = mx;
     g_LastCursorY = my;
     VideoBeginPresentBatch();
-    if (rx >= 0 && ry >= 0) {
-        VideoPresentRect(rx, ry, 10, 12);
-    }
+    if (ow > 0 && oh > 0) VideoPresentRect(ox, oy, ow, oh);
     VideoPresentRect(mx, my, 10, 12);
     VideoEndPresentBatch();
     return TRUE;
@@ -681,6 +751,13 @@ BOOLEAN EngUpdateCursorOverlay(LONG prev_mx, LONG prev_my, LONG mx, LONG my, uin
 void Win32kCompositeDesktop(void) {
     PVIDEO_MODE_INFO vm = VideoGetModeInfo();
     if (!vm->Framebuffer) return;
+
+    /* WO-M74.5 Fix #2: Complete legacy v0.4 APEX compositor fence.
+     * When Ring-3 shell (PARAGONSHELL.EXE) owns the desktop, NEVER paint legacy
+     * WallpaperRenderBackground(), desktop icons, or APEX taskbar onto hw_fb. */
+    if (g_Ring3ShellActive) {
+        return;
+    }
 
     const APEX_THEME *th = ThemeGetActive();
     LONG sw = (LONG)vm->Width;
