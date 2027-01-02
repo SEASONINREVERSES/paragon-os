@@ -406,7 +406,7 @@ void Win32kDestroyWindow(HWND hwnd) {
                 HWND next_top = 0;
                 ULONG best_z = 0;
                 for (ULONG j = 0; j < MAX_WINDOWS; ++j) {
-                    if (g_Windows[j].InUse && g_Windows[j].ZOrder >= best_z) {
+                    if (g_Windows[j].InUse && g_Windows[j].Visible && g_Windows[j].ZOrder >= best_z) {
                         best_z = g_Windows[j].ZOrder;
                         next_top = g_Windows[j].Handle;
                     }
@@ -1041,7 +1041,7 @@ HWND Win32kGetTopmostWindow(void) {
     HWND  best_hw = 0;
     ULONG best_z  = 0;
     for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
-        if (g_Windows[i].InUse && g_Windows[i].ZOrder >= best_z) {
+        if (g_Windows[i].InUse && g_Windows[i].Visible && g_Windows[i].ZOrder >= best_z) {
             best_z  = g_Windows[i].ZOrder;
             best_hw = g_Windows[i].Handle;
         }
@@ -1065,7 +1065,7 @@ static BOOLEAN win32k_collect_occluders(HWND hwnd, ULONG *out_idx, ULONG *out_cn
     }
     ULONG cnt = 0;
     for (ULONG i = 0; i < MAX_WINDOWS; ++i) {
-        if (g_Windows[i].InUse && g_Windows[i].Handle != hwnd && g_Windows[i].ZOrder > my_z) {
+        if (g_Windows[i].InUse && g_Windows[i].Visible && g_Windows[i].Handle != hwnd && g_Windows[i].ZOrder > my_z) {
             out_idx[cnt++] = i;
         }
     }
