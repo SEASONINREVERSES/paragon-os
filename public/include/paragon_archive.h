@@ -47,6 +47,7 @@ typedef enum PARAGON_ARCHIVE_STATUS {
 #define PARAGON_IMPORT_HAS_CURSORS    (1U << 2)
 #define PARAGON_IMPORT_HAS_DECO       (1U << 3)
 #define PARAGON_IMPORT_HAS_WALLPAPERS (1U << 4)
+#define PARAGON_IMPORT_HAS_KVANTUM    (1U << 5)
 
 typedef struct PARAGON_ARCHIVE_OPTS {
     uint32_t max_unpacked_bytes; /* 0 -> PARAGON_ARCHIVE_MAX_UNPACKED_BYTES */
@@ -65,6 +66,7 @@ typedef struct PARAGON_ARCHIVE_RESULT {
     char     first_cursor_pack[PARAGON_ARCHIVE_PATH_MAX];
     char     first_deco_manifest[PARAGON_ARCHIVE_PATH_MAX];
     char     first_wallpaper[PARAGON_ARCHIVE_PATH_MAX];
+    char     first_kvantum_theme[PARAGON_ARCHIVE_PATH_MAX];
     char     rejected_entry[PARAGON_ARCHIVE_PATH_MAX];
     char     error_detail[160];
 } PARAGON_ARCHIVE_RESULT;

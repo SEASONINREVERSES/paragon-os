@@ -800,9 +800,28 @@ private:
 
         /* Safe startup fallback if configured .colors or deco.ini is malformed */
         if (!schemeVal.isEmpty()) {
+            auto tryLoadNamedScheme = [this](const QString &name, PARAGON_COLOR_SCHEME &dst) -> bool {
+                const QString cands[] = {
+                    QStringLiteral("C:/APEX/PARAGON/THEMES/COLORS/") + name + QStringLiteral(".colors"),
+                    m_appDir + QStringLiteral("/") + name + QStringLiteral(".colors"),
+                };
+                for (const QString &cp : cands) {
+                    QFile f(cp);
+                    if (f.open(QIODevice::ReadOnly)) {
+                        QByteArray raw = f.readAll();
+                        if (ParagonColorsParseIni(raw.constData(), static_cast<size_t>(raw.size()), &dst) == 0) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            };
             if (schemeVal.contains(QStringLiteral("Dark"), Qt::CaseInsensitive)) {
+                (void)tryLoadNamedScheme(schemeVal, m_darkScheme);
                 m_isDark = true;
-            } else if (schemeVal.contains(QStringLiteral("Light"), Qt::CaseInsensitive)) {
+            } else if (schemeVal.contains(QStringLiteral("Light"), Qt::CaseInsensitive) ||
+                       schemeVal.compare(QStringLiteral("KvArc"), Qt::CaseInsensitive) == 0) {
+                (void)tryLoadNamedScheme(schemeVal, m_lightScheme);
                 m_isDark = false;
             } else if (QFile::exists(schemeVal)) {
                 QFile cf(schemeVal);
@@ -850,6 +869,12 @@ private:
         }
         m_wallpaperPath = wpVal;
         m_wallpaperMode = wpModeVal.isEmpty() ? QStringLiteral("fill") : wpModeVal.toLower();
+        if (!styleVal.isEmpty()) {
+            if (QStyle *qs = QStyleFactory::create(styleVal)) {
+                m_app.setStyle(qs);
+                m_activeStyle = styleVal.toLower();
+            }
+        }
         if (m_canvas) {
             m_canvas->setWallpaper(m_wallpaperPath, m_wallpaperMode);
         }
@@ -1191,9 +1216,18 @@ int main(int argc, char **argv) {
     QCoreApplication::addLibraryPath(QStringLiteral("C:/APEX/QT5/styles"));
 
     QString activeStyle = QStringLiteral("fusion");
-    if (QStyle *breeze = QStyleFactory::create(QStringLiteral("breeze"))) {
-        app.setStyle(breeze);
-        activeStyle = QStringLiteral("breeze");
+    QString savedStyle;
+    if (queryOobeRegString("SOFTWARE\\Paragon\\Appearance", "AppStyle", savedStyle) && !savedStyle.isEmpty()) {
+        if (QStyle *qs = QStyleFactory::create(savedStyle)) {
+            app.setStyle(qs);
+            activeStyle = savedStyle.toLower();
+        }
+    }
+    if (activeStyle == QStringLiteral("fusion")) {
+        if (QStyle *breeze = QStyleFactory::create(QStringLiteral("breeze"))) {
+            app.setStyle(breeze);
+            activeStyle = QStringLiteral("breeze");
+        }
     }
 
     ParagonShellController controller(app, appDir, cliPreset, ciEscExit);

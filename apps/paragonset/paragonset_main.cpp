@@ -17,6 +17,7 @@
 #include "paragon_archive.h"
 #include "paragon_colors.h"
 #include "paragon_panels.h"
+#include "apex_m69.h"
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -248,6 +249,7 @@ public:
     }
 
     void logReady() {
+        settingsLog(QStringLiteral("[PARAGONSET] STYLES_DISCOVERED=%1").arg(QStyleFactory::keys().join(QStringLiteral(","))));
         settingsLog(QStringLiteral("[PARAGONSET] READY TABS=6 STYLE=%1 COLOR=%2 WALLPAPER=%3 MODE=%4 PRESET=%5")
                         .arg(m_styleCombo->currentText(),
                              m_colorCombo->currentText(),
@@ -287,6 +289,12 @@ public:
                 QString item = QString::fromUtf8(res.first_wallpaper);
                 if (m_wpCombo->findText(item) < 0) m_wpCombo->addItem(item);
             }
+            if ((res.detected_flags & PARAGON_IMPORT_HAS_KVANTUM) && res.first_kvantum_theme[0]) {
+                QString item = QFileInfo(QString::fromUtf8(res.first_kvantum_theme)).completeBaseName();
+                if (!item.isEmpty() && m_kvantumCombo && m_kvantumCombo->findText(item) < 0) {
+                    m_kvantumCombo->addItem(item);
+                }
+            }
             m_statusLabel->setText(QStringLiteral("Imported %1 files (%2 symlinks flattened).")
                                        .arg(res.files_extracted)
                                        .arg(res.symlinks_flattened));
@@ -312,6 +320,7 @@ public:
         m_wpModeCombo->setCurrentText(QStringLiteral("fill"));
         int bIdx = m_styleCombo->findText(QStringLiteral("breeze"), Qt::MatchFixedString);
         if (bIdx >= 0) m_styleCombo->setCurrentIndex(bIdx);
+        if (m_kvantumCombo) m_kvantumCombo->setCurrentText(QStringLiteral("KvArc"));
         m_decoCombo->setCurrentText(QStringLiteral("Paragon Breeze Light"));
         m_titleHeightSpin->setValue(28);
         m_borderWidthSpin->setValue(2);
@@ -327,38 +336,135 @@ public:
     }
 
     void verifyPersistedValues() {
-        QString c, st, wp, wm, pr, cur;
+        QString c, st, kv, wp, wm, pr, cur;
         (void)regReadString("SOFTWARE\\Paragon\\Appearance", "ColorScheme", c);
         (void)regReadString("SOFTWARE\\Paragon\\Appearance", "AppStyle", st);
+        (void)regReadString("SOFTWARE\\Paragon\\Appearance", "KvantumTheme", kv);
         (void)regReadString("SOFTWARE\\Paragon\\Appearance", "Wallpaper", wp);
         (void)regReadString("SOFTWARE\\Paragon\\Appearance", "WallpaperMode", wm);
         (void)regReadString("SOFTWARE\\Paragon\\Appearance", "PanelPreset", pr);
         (void)regReadString("SOFTWARE\\Paragon\\Appearance", "CursorPack", cur);
-        settingsLog(QStringLiteral("[PARAGONSET] VERIFY_PERSIST COLOR=%1 STYLE=%2 WALLPAPER=%3 MODE=%4 PRESET=%5 CURSOR=%6")
-                        .arg(c, st, wp, wm, pr, cur));
+        settingsLog(QStringLiteral("[PARAGONSET] VERIFY_PERSIST COLOR=%1 STYLE=%2 KVANTUM=%3 WALLPAPER=%4 MODE=%5 PRESET=%6 CURSOR=%7")
+                        .arg(c, st, kv, wp, wm, pr, cur));
+    }
+
+    bool loadColorSchemeByName(const QString &name, PARAGON_COLOR_SCHEME &out) const {
+        bool isDark = name.contains(QStringLiteral("Dark"), Qt::CaseInsensitive);
+        if (isDark) ParagonColorsInitDark(&out);
+        else ParagonColorsInitLight(&out);
+        const QString cands[] = {
+            QStringLiteral("C:/APEX/PARAGON/THEMES/COLORS/") + name + QStringLiteral(".colors"),
+            m_appDir + QStringLiteral("/") + name + QStringLiteral(".colors"),
+            name,
+        };
+        for (const QString &cp : cands) {
+            QFile f(cp);
+            if (f.open(QIODevice::ReadOnly)) {
+                QByteArray raw = f.readAll();
+                if (ParagonColorsParseIni(raw.constData(), static_cast<size_t>(raw.size()), &out) == 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    void writeKvantumConfig(const QString &kvTheme) const {
+        if (kvTheme.isEmpty()) return;
+        const QByteArray body = (QStringLiteral("[General]\ntheme=") + kvTheme + QStringLiteral("\n")).toUtf8();
+        const QString targets[] = {
+            QStringLiteral("C:/APEX/PARAGON/THEMES/KVANTUM/kvantum.kvconfig"),
+            m_appDir + QStringLiteral("/Kvantum/kvantum.kvconfig"),
+        };
+        for (const QString &tp : targets) {
+            QDir().mkpath(QFileInfo(tp).absolutePath());
+            QFile f(tp);
+            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                f.write(body);
+                f.close();
+            }
+        }
+    }
+
+    void syncWmToParagonDeco(const PARAGON_COLOR_SCHEME &sc, const QString &decoName) const {
+        static uint32_t s_atlasBuf[16384];
+        M69_NC_ATLAS_REQ req;
+        std::memset(&req, 0, sizeof(req));
+        uint32_t presetId = M69_DECO_PRESET_BREEZE_LIGHT;
+        if (decoName.contains(QStringLiteral("Dark"), Qt::CaseInsensitive) || sc.is_dark) {
+            presetId = M69_DECO_PRESET_BREEZE_DARK;
+        } else if (decoName.contains(QStringLiteral("Classic"), Qt::CaseInsensitive)) {
+            presetId = M69_DECO_PRESET_CLASSIC_NT;
+        }
+        ParagonDecoInitPreset(&req.Metrics, presetId);
+        req.Metrics.TitlebarHeight = static_cast<uint32_t>(m_titleHeightSpin->value());
+        req.Metrics.BorderLeft = static_cast<uint32_t>(m_borderWidthSpin->value());
+        req.Metrics.BorderRight = static_cast<uint32_t>(m_borderWidthSpin->value());
+        req.Metrics.BorderBottom = static_cast<uint32_t>(m_borderWidthSpin->value());
+        if (m_syncWmCheck && m_syncWmCheck->isChecked()) {
+            if (sc.wm.active_background != 0U) {
+                req.Metrics.ActiveTitleBg = sc.wm.active_background;
+                req.Metrics.ActiveTitleBgRight = sc.wm.active_blend ? sc.wm.active_blend : sc.wm.active_background;
+            }
+            if (sc.wm.active_foreground != 0U) {
+                req.Metrics.ActiveTitleFg = sc.wm.active_foreground;
+                req.Metrics.ButtonGlyphColor = sc.wm.active_foreground;
+            }
+            if (sc.wm.inactive_background != 0U) {
+                req.Metrics.InactiveTitleBg = sc.wm.inactive_background;
+                req.Metrics.InactiveTitleBgRight = sc.wm.inactive_blend ? sc.wm.inactive_blend : sc.wm.inactive_background;
+            }
+            if (sc.wm.inactive_foreground != 0U) {
+                req.Metrics.InactiveTitleFg = sc.wm.inactive_foreground;
+            }
+        }
+        if (ParagonDecoBakeAtlas(&req.Metrics, s_atlasBuf, static_cast<uint32_t>(sizeof(s_atlasBuf))) == 0) {
+            req.AtlasPixelsPtr = reinterpret_cast<uint64_t>(s_atlasBuf);
+        }
+        (void)paragonSyscall(SYSCALL64_M69_SET_NC_THEME_ATLAS,
+                             reinterpret_cast<uint64_t>(&req), 0, 0, 0);
+        settingsLog(QStringLiteral("[PARAGONSET] DECO_WM_SYNC=1 ACTIVE_BG=0x%1 ACTIVE_FG=0x%2")
+                        .arg(req.Metrics.ActiveTitleBg, 8, 16, QLatin1Char('0'))
+                        .arg(req.Metrics.ActiveTitleFg, 8, 16, QLatin1Char('0')));
     }
 
     void applyAndPersistAll() {
-        const QString color  = m_colorCombo->currentText();
-        const QString style  = m_styleCombo->currentText();
-        const QString deco   = m_decoCombo->currentText();
-        const QString icons  = m_iconCombo->currentText();
-        const QString cursor = m_cursorCombo->currentText();
-        const QString wp     = m_wpCombo->currentText();
-        const QString wpMode = m_wpModeCombo->currentText();
-        const QString preset = m_presetCombo->currentText();
+        const QString color   = m_colorCombo->currentText();
+        const QString style   = m_styleCombo->currentText();
+        const QString kvTheme = m_kvantumCombo ? m_kvantumCombo->currentText() : QStringLiteral("KvArc");
+        const QString deco    = m_decoCombo->currentText();
+        const QString icons   = m_iconCombo->currentText();
+        const QString cursor  = m_cursorCombo->currentText();
+        const QString wp      = m_wpCombo->currentText();
+        const QString wpMode  = m_wpModeCombo->currentText();
+        const QString preset  = m_presetCombo->currentText();
+
+        /* Write kvantum.kvconfig before instantiating kvantum/kvantum-dark style */
+        if (style.startsWith(QStringLiteral("kvantum"), Qt::CaseInsensitive)) {
+            writeKvantumConfig(kvTheme);
+        }
+
+        /* Parse paired .colors scheme (syncing Kvantum theme's paired .colors when applicable) */
+        QString effectiveColor = color;
+        if (style.startsWith(QStringLiteral("kvantum"), Qt::CaseInsensitive) &&
+            (color == QStringLiteral("BreezeLight") || color == QStringLiteral("BreezeDark"))) {
+            effectiveColor = kvTheme;
+        }
+        PARAGON_COLOR_SCHEME activeScheme;
+        (void)loadColorSchemeByName(effectiveColor, activeScheme);
 
         /* Apply Qt style & palette live */
         if (QStyle *qs = QStyleFactory::create(style)) {
             m_app.setStyle(qs);
         }
-        bool isDark = color.contains(QStringLiteral("Dark"), Qt::CaseInsensitive);
-        m_app.setPalette(buildPaletteFromScheme(isDark ? m_darkScheme : m_lightScheme));
+        m_app.setPalette(buildPaletteFromScheme(activeScheme));
+        syncWmToParagonDeco(activeScheme, deco);
         updateLivePreview();
 
         /* Persist atomically to HKLM\SOFTWARE\Paragon\Appearance */
-        (void)regWriteString("SOFTWARE\\Paragon\\Appearance", "ColorScheme", color);
+        (void)regWriteString("SOFTWARE\\Paragon\\Appearance", "ColorScheme", effectiveColor);
         (void)regWriteString("SOFTWARE\\Paragon\\Appearance", "AppStyle", style);
+        (void)regWriteString("SOFTWARE\\Paragon\\Appearance", "KvantumTheme", kvTheme);
         (void)regWriteString("SOFTWARE\\Paragon\\Appearance", "DecoPreset", deco);
         (void)regWriteString("SOFTWARE\\Paragon\\Appearance", "IconTheme", icons);
         (void)regWriteString("SOFTWARE\\Paragon\\Appearance", "CursorPack", cursor);
@@ -445,6 +551,36 @@ protected:
             verifyPersistedValues();
             return;
         }
+        if (ke->key() == Qt::Key_1) {
+            int idx = m_styleCombo->findText(QStringLiteral("breeze"), Qt::MatchFixedString);
+            if (idx >= 0) m_styleCombo->setCurrentIndex(idx);
+            m_colorCombo->setCurrentText(QStringLiteral("BreezeLight"));
+            m_decoCombo->setCurrentText(QStringLiteral("Paragon Breeze Light"));
+            applyAndPersistAll();
+            settingsLog(QStringLiteral("[PARAGONSET] STYLE_SWITCH=breeze COLOR=BreezeLight PERSISTED=1"));
+            return;
+        }
+        if (ke->key() == Qt::Key_2) {
+            int idx = m_styleCombo->findText(QStringLiteral("kvantum"), Qt::MatchFixedString);
+            if (idx >= 0) m_styleCombo->setCurrentIndex(idx);
+            if (m_kvantumCombo) m_kvantumCombo->setCurrentText(QStringLiteral("KvArc"));
+            m_colorCombo->setCurrentText(QStringLiteral("KvArc"));
+            m_decoCombo->setCurrentText(QStringLiteral("Paragon Breeze Light"));
+            applyAndPersistAll();
+            settingsLog(QStringLiteral("[PARAGONSET] STYLE_SWITCH=kvantum-light KVANTUM_THEME=KvArc PERSISTED=1"));
+            return;
+        }
+        if (ke->key() == Qt::Key_3) {
+            int idx = m_styleCombo->findText(QStringLiteral("kvantum-dark"), Qt::MatchFixedString);
+            if (idx < 0) idx = m_styleCombo->findText(QStringLiteral("kvantum"), Qt::MatchFixedString);
+            if (idx >= 0) m_styleCombo->setCurrentIndex(idx);
+            if (m_kvantumCombo) m_kvantumCombo->setCurrentText(QStringLiteral("KvArcDark"));
+            m_colorCombo->setCurrentText(QStringLiteral("KvArcDark"));
+            m_decoCombo->setCurrentText(QStringLiteral("Paragon Breeze Dark"));
+            applyAndPersistAll();
+            settingsLog(QStringLiteral("[PARAGONSET] STYLE_SWITCH=kvantum-dark KVANTUM_THEME=KvArcDark PERSISTED=1"));
+            return;
+        }
         if (ke->key() == Qt::Key_Escape) {
             if (!m_loggedExit) {
                 m_loggedExit = true;
@@ -472,7 +608,7 @@ private:
         auto *form = new QFormLayout();
 
         m_colorCombo = new QComboBox(w);
-        m_colorCombo->addItems({ QStringLiteral("BreezeLight"), QStringLiteral("BreezeDark") });
+        m_colorCombo->addItems({ QStringLiteral("BreezeLight"), QStringLiteral("BreezeDark"), QStringLiteral("KvArc"), QStringLiteral("KvArcDark") });
         form->addRow(QStringLiteral("Color Scheme:"), m_colorCombo);
 
         m_syncWmCheck = new QCheckBox(QStringLiteral("Sync [WM] titlebar colors to paragon-deco"), w);
@@ -517,7 +653,10 @@ private:
             m_styleCombo->addItems({ QStringLiteral("Breeze"), QStringLiteral("Fusion"), QStringLiteral("Windows") });
         }
         form->addRow(QStringLiteral("Qt Application Style:"), m_styleCombo);
-        auto *infoLbl = new QLabel(QStringLiteral("Auto-discovers QStylePlugin DLLs in \\APEX\\QT5\\styles\\."), w);
+        m_kvantumCombo = new QComboBox(w);
+        m_kvantumCombo->addItems({ QStringLiteral("KvArc"), QStringLiteral("KvArcDark") });
+        form->addRow(QStringLiteral("Kvantum SVG Theme:"), m_kvantumCombo);
+        auto *infoLbl = new QLabel(QStringLiteral("Auto-discovers isolated QStylePlugin DLLs (Breeze, Kvantum) in \\APEX\\QT5\\styles\\."), w);
         infoLbl->setWordWrap(true);
         infoLbl->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         form->addRow(infoLbl);
@@ -620,9 +759,21 @@ private:
             if (m_colorCombo->findText(val) < 0) m_colorCombo->addItem(val);
             m_colorCombo->setCurrentText(val);
         }
+        if (regReadString("SOFTWARE\\Paragon\\Appearance", "KvantumTheme", val) && !val.isEmpty()) {
+            if (m_kvantumCombo) {
+                if (m_kvantumCombo->findText(val) < 0) m_kvantumCombo->addItem(val);
+                m_kvantumCombo->setCurrentText(val);
+            }
+        }
         if (regReadString("SOFTWARE\\Paragon\\Appearance", "AppStyle", val) && !val.isEmpty()) {
             int idx = m_styleCombo->findText(val, Qt::MatchFixedString);
             if (idx >= 0) m_styleCombo->setCurrentIndex(idx);
+            if (val.startsWith(QStringLiteral("kvantum"), Qt::CaseInsensitive) && m_kvantumCombo) {
+                writeKvantumConfig(m_kvantumCombo->currentText());
+            }
+            if (QStyle *qs = QStyleFactory::create(val)) {
+                m_app.setStyle(qs);
+            }
         }
         if (regReadString("SOFTWARE\\Paragon\\Appearance", "Wallpaper", val) && !val.isEmpty()) {
             if (m_wpCombo->findText(val) < 0) m_wpCombo->addItem(val);
@@ -665,6 +816,7 @@ private:
     QComboBox *m_wpCombo = nullptr;
     QComboBox *m_wpModeCombo = nullptr;
     QComboBox *m_styleCombo = nullptr;
+    QComboBox *m_kvantumCombo = nullptr;
     QComboBox *m_decoCombo = nullptr;
     QSpinBox *m_titleHeightSpin = nullptr;
     QSpinBox *m_borderWidthSpin = nullptr;

@@ -1,0 +1,39 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Minimal no-op KWindowEffects shim for Paragon OS WO-M75 isolated kvantum.dll.
+ * Strips X11/xcb and KWindowSystem blur hooks cleanly when building Kvantum 1.1.9
+ * for Qt 5.15.2 (win64_mingw81) without qt5-x11extras, libX11, or libXext.
+ */
+#ifndef PARAGON_KVANTUM_SHIM_KWINDOWEFFECTS_H
+#define PARAGON_KVANTUM_SHIM_KWINDOWEFFECTS_H
+
+#include <QRegion>
+#include <QWindow>
+
+namespace KWindowEffects {
+
+inline void enableBlurBehind(QWindow *window,
+                             bool enable = true,
+                             const QRegion &region = QRegion()) {
+    (void)window;
+    (void)enable;
+    (void)region;
+}
+
+inline void enableBackgroundContrast(QWindow *window,
+                                     bool enable = true,
+                                     qreal contrast = 1,
+                                     qreal intensity = 1,
+                                     qreal saturation = 1,
+                                     const QRegion &region = QRegion()) {
+    (void)window;
+    (void)enable;
+    (void)contrast;
+    (void)intensity;
+    (void)saturation;
+    (void)region;
+}
+
+} // namespace KWindowEffects
+
+#endif /* PARAGON_KVANTUM_SHIM_KWINDOWEFFECTS_H */

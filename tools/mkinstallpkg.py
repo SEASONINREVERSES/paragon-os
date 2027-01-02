@@ -184,6 +184,7 @@ UX_BUNDLE_SKIP_FILES = {"THEMEPK.ZIP", "PRGNSHL.EXE", "PRGNSET.EXE"}
 UX_BUNDLE_ROOT_EXES = {"PARAGONSHELL.EXE", "PARAGONSET.EXE", "PRGNMON.EXE"}
 UX_BUNDLE_SKIP_CONFIGS = {
     "BREEZELIGHT.COLORS", "BREEZEDARK.COLORS",
+    "KVARC.COLORS", "KVARCDARK.COLORS",
     "PANELS.DEFAULT.JSON", "APPS.JSON",
     "PARAGON-BREEZE-LIGHT.SVG", "PARAGON-BREEZE-DARK.SVG", "CLASSIC-NT.SVG",
 }
@@ -291,6 +292,7 @@ def collect_repo_payload(
     # 7b. M73 Paragon UX static assets (apps.json, panels.default.json, .colors, SVG wallpapers)
     _add_tree(repo_root / "assets" / "config", "\\APEX\\CONFIG")
     _add_tree(repo_root / "assets" / "themes" / "colors", "\\APEX\\PARAGON\\THEMES\\COLORS")
+    _add_tree(repo_root / "assets" / "themes" / "kvantum", "\\APEX\\PARAGON\\THEMES\\KVANTUM")
     _add_tree(repo_root / "assets" / "wallpapers", "\\APEX\\PARAGON\\WALLPAPERS")
     _add_tree(repo_root / "assets" / "fonts", "\\APEX\\FONTS")
 
@@ -321,7 +323,7 @@ def collect_repo_payload(
                 continue
             rel_posix = p.relative_to(ux_bundle_dir).as_posix()
             top_upper = rel_posix.upper()
-            if top_upper in UX_BUNDLE_SKIP_FILES or top_upper in UX_BUNDLE_ROOT_EXES or top_upper in UX_BUNDLE_SKIP_CONFIGS:
+            if top_upper in UX_BUNDLE_SKIP_FILES or top_upper in UX_BUNDLE_ROOT_EXES or top_upper in UX_BUNDLE_SKIP_CONFIGS or top_upper.startswith("KVANTUM/"):
                 continue
             dest = "\\APEX\\QT5\\" + rel_posix.replace("/", "\\")
             if dest.upper() not in existing_sys:

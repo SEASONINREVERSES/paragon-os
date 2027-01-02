@@ -61,6 +61,7 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Build M72 PARAGONSET.EXE, PRGNMON.EXE & PARAGONSHELL.EXE bundle")
     ap.add_argument("--breeze-tarball", required=True, help="Path to breeze-5.27.11.tar.xz")
+    ap.add_argument("--kvantum-tarball", default="", help="Optional path to Kvantum-1.1.9.tar.gz (WO-M75)")
     ap.add_argument("--zlib-dir", required=True, help="Path to verified zlib-1.3.2 source directory")
     ap.add_argument("--qt-dir", required=True, help="Path to Qt 5.15.2 mingw81_64 root")
     ap.add_argument("--mingw-dir", required=True, help="Path to MinGW 8.1.0 x64 root")
@@ -91,6 +92,23 @@ def main() -> int:
         raise RuntimeError(f"Missing Breeze corresponding source tarball: {breeze_src_tgz}")
     shutil.copy2(breeze_src_tgz, out_dir / "m70-breeze-5.27.11-corresponding-source.tar.gz")
 
+    # 1b. Build reproducible isolated kvantum.dll (WO-M75) when --kvantum-tarball is supplied
+    if args.kvantum_tarball:
+        kvantum_out = out_dir / "kvantum_build"
+        run_cmd([
+            sys.executable, "-B",
+            str(REPO_ROOT / "tools" / "m75_kvantum" / "build_kvantum_style.py"),
+            "--tarball", str(Path(args.kvantum_tarball).resolve()),
+            "--qt-dir", str(qt_dir),
+            "--mingw-dir", str(mingw_dir),
+            "--out-dir", str(kvantum_out),
+        ])
+        shutil.copy2(kvantum_out / "styles" / "kvantum.dll", bundle_dir / "styles" / "kvantum.dll")
+        kv_src_tgz = kvantum_out / "m75-kvantum-corresponding-source.tar.gz"
+        if not kv_src_tgz.is_file():
+            raise RuntimeError(f"Missing Kvantum corresponding source tarball: {kv_src_tgz}")
+        shutil.copy2(kv_src_tgz, out_dir / "m75-kvantum-corresponding-source.tar.gz")
+
     qt_bin = qt_dir / "bin"
     qt_inc = qt_dir / "include"
     qt_lib = qt_dir / "lib"
@@ -119,6 +137,7 @@ def main() -> int:
     apps_o    = obj_dir / "apps_registry.o"
     arc_o     = obj_dir / "archive_importer.o"
     xz_o      = obj_dir / "xz_decode.o"
+    deco_o    = obj_dir / "deco_baker.o"
     dllmain_o = obj_dir / "widget_dllmain.o"
 
     inc_pub = f"-I{REPO_ROOT / 'public' / 'include'}"
@@ -128,6 +147,7 @@ def main() -> int:
         (REPO_ROOT / "lib" / "paragon_shell" / "apps_registry.c", apps_o, []),
         (REPO_ROOT / "lib" / "paragon_theme" / "xz_decode.c", xz_o, []),
         (REPO_ROOT / "lib" / "paragon_theme" / "archive_importer.c", arc_o, [f"-I{zlib_dir}"]),
+        (REPO_ROOT / "lib" / "paragon_theme" / "deco_baker.c", deco_o, []),
     ):
         run_cmd([str(gcc), "-std=c11", "-O2", inc_pub, *extra, "-c", str(src), "-o", str(dst)], env=env)
 
@@ -152,7 +172,7 @@ def main() -> int:
         str(gxx), "-std=c++17", "-O2", *qt_defines,
         "-Wl,--no-insert-timestamp", *qt_inc_flags,
         str(REPO_ROOT / "apps" / "paragonset" / "paragonset_main.cpp"),
-        str(arc_o), str(xz_o), str(colors_o), str(panels_o), *zlib_objs,
+        str(arc_o), str(xz_o), str(colors_o), str(panels_o), str(deco_o), *zlib_objs,
         f"-L{qt_lib}", "-lQt5Widgets", "-lQt5Gui", "-lQt5Core", "-luser32",
         "-o", str(set_exe),
     ], env=env)
@@ -206,12 +226,18 @@ def main() -> int:
     shutil.copy2(qt_plugins / "imageformats" / "qsvg.dll", bundle_dir / "imageformats" / "qsvg.dll")
     shutil.copy2(qt_plugins / "iconengines" / "qsvgicon.dll", bundle_dir / "iconengines" / "qsvgicon.dll")
 
-    for cf in ("BreezeLight.colors", "BreezeDark.colors"):
+    for cf in ("BreezeLight.colors", "BreezeDark.colors", "KvArc.colors", "KvArcDark.colors"):
         shutil.copy2(REPO_ROOT / "assets" / "themes" / "colors" / cf, bundle_dir / cf)
     shutil.copy2(REPO_ROOT / "assets" / "config" / "panels.default.json", bundle_dir / "panels.default.json")
     shutil.copy2(REPO_ROOT / "assets" / "config" / "apps.json", bundle_dir / "apps.json")
     for wp in ("paragon-breeze-light.svg", "paragon-breeze-dark.svg", "classic-nt.svg"):
         shutil.copy2(REPO_ROOT / "assets" / "wallpapers" / wp, bundle_dir / wp)
+    kv_assets = REPO_ROOT / "assets" / "themes" / "kvantum"
+    if kv_assets.is_dir():
+        kv_dst = bundle_dir / "Kvantum"
+        if kv_dst.exists():
+            shutil.rmtree(kv_dst)
+        shutil.copytree(kv_assets, kv_dst)
 
     # Generate positive THEMEPK.ZIP fixture for live QEMU import verification
     fix_dir = out_dir / "m72_fix_tmp"

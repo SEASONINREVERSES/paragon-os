@@ -1,0 +1,215 @@
+name: M75 Isolated Kvantum SVG QStylePlugin & Importer Qualification
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'third_party/kvantum/**'
+      - 'third_party/UPSTREAM_MANIFEST.json'
+      - 'tools/m75_kvantum/**'
+      - 'tools/m72_apps/**'
+      - 'assets/themes/kvantum/**'
+      - 'assets/themes/colors/KvArc*'
+      - 'apps/paragonset/**'
+      - 'apps/paragonshell/**'
+      - 'lib/paragon_theme/**'
+      - 'public/include/paragon_archive.h'
+      - '.github/workflows/m75-kvantum-style-plugin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  BUILD_CONTAINER: ghcr.io/seasoninreverses/apex-os-build@sha256:b725d44aa8be14a2413cf87c458ecbd2fcff080c9c7c076d110a24d703eab596
+
+jobs:
+  m75-windows-bundle:
+    name: M75 Job 1 — Reproducible Kvantum QStylePlugin (Build 1 == Build 2) & UX Bundle
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache official Qt 5.15.2 win64_mingw81 & MinGW 8.1.0
+        id: cache-qt
+        uses: actions/cache@v4
+        with:
+          path: C:\QtM49
+          key: win64-qt-5.15.2-mingw81-v1
+
+      - name: Install official ICU-free Qt 5.15.2 win64_mingw81 + MinGW 8.1.0 via aqtinstall
+        if: steps.cache-qt.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade aqtinstall
+          python -m aqt install-qt windows desktop 5.15.2 win64_mingw81 -O C:\QtM49
+          python -m aqt install-tool windows desktop tools_mingw qt.tools.win64_mingw810 -O C:\QtM49
+
+      - name: Cache pinned upstream breeze 5.27.11, zlib 1.3.2 & Kvantum 1.1.9
+        id: cache-upstream
+        uses: actions/cache@v4
+        with:
+          path: C:\M70Upstream
+          key: m75-breeze-5.27.11-zlib-1.3.2-kvantum-1.1.9-v1
+
+      - name: Fetch & SHA-256 verify upstream breeze 5.27.11, zlib 1.3.2 & Kvantum 1.1.9
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\M70Upstream | Out-Null
+          $breeze = "C:\M70Upstream\breeze-5.27.11.tar.xz"
+          if (-not (Test-Path $breeze)) {
+            curl.exe -fsSL --retry 3 "https://download.kde.org/Attic/plasma/5.27.11/breeze-5.27.11.tar.xz" -o $breeze
+          }
+          if ((Get-FileHash -Algorithm SHA256 $breeze).Hash.ToLower() -ne "14756a2fe5bc3db11ca954ff0df9b98e8d78ada4b231111780c42ee627dd4cab") {
+            throw "breeze-5.27.11.tar.xz SHA-256 mismatch"
+          }
+          $zlib = "C:\M70Upstream\zlib-1.3.2.tar.gz"
+          if (-not (Test-Path $zlib)) {
+            curl.exe -fsSL --retry 3 "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz" -o $zlib
+          }
+          if ((Get-FileHash -Algorithm SHA256 $zlib).Hash.ToLower() -ne "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16") {
+            throw "zlib-1.3.2.tar.gz SHA-256 mismatch"
+          }
+          if (-not (Test-Path "C:\M70Upstream\zlib-1.3.2\inflate.c")) {
+            tar.exe -xzf $zlib -C C:\M70Upstream
+          }
+          $kvantum = "C:\M70Upstream\Kvantum-1.1.9.tar.gz"
+          if (-not (Test-Path $kvantum)) {
+            curl.exe -fsSL --retry 3 "https://github.com/tsujan/Kvantum/archive/refs/tags/V1.1.9.tar.gz" -o $kvantum
+          }
+          if ((Get-FileHash -Algorithm SHA256 $kvantum).Hash.ToLower() -ne "1104eec6403d5d7b57b60ab0af3736928ca81e435e9ccc9ad8e94a00c62feecc") {
+            throw "Kvantum-1.1.9.tar.gz SHA-256 mismatch"
+          }
+
+      - name: Build Windows UX bundle + reproducible styles/kvantum.dll (Build 1 == Build 2)
+        shell: pwsh
+        run: |
+          $env:SOURCE_DATE_EPOCH = "1735257600"
+          python -B tools/m72_apps/build_m72_win_bundle.py `
+            --breeze-tarball "C:\M70Upstream\breeze-5.27.11.tar.xz" `
+            --kvantum-tarball "C:\M70Upstream\Kvantum-1.1.9.tar.gz" `
+            --zlib-dir "C:\M70Upstream\zlib-1.3.2" `
+            --qt-dir "C:\QtM49\5.15.2\mingw81_64" `
+            --mingw-dir "C:\QtM49\Tools\mingw810_64" `
+            --out-dir "build\m75-win-bundle"
+
+      - name: Upload M75 Windows bundle & Kvantum corresponding source
+        uses: actions/upload-artifact@v4
+        with:
+          name: m75-win-ux-bundle
+          if-no-files-found: error
+          path: |
+            build/m75-win-bundle/m72_win_bundle_manifest.json
+            build/m75-win-bundle/m75-kvantum-corresponding-source.tar.gz
+            build/m75-win-bundle/kvantum_build/m75_kvantum_build_manifest.json
+            build/m75-win-bundle/bundle/**
+
+  m75-qual-dual-backend:
+    name: M75 Job 2 — ASan Importer Tests, PE Closure & Dual-Backend QEMU Qualification
+    needs: m75-windows-bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download M75 Windows bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: m75-win-ux-bundle
+          path: build/m75-win-bundle
+
+      - name: Run host ASan+UBSan Kvantum importer tests & M31 SPDX reuse controls
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc g++ zlib1g-dev qemu-system-x86 mtools dosfstools python3 python3-pil fonts-dejavu-core
+          make host-m72-check
+          gcc -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror \
+            -Ipublic/include -Ibuild/amd64/generated -DAPEX_HOST_BUILD \
+            tools/host_m72test.c lib/paragon_theme/archive_importer.c lib/paragon_theme/xz_decode.c \
+            lib/paragon_shell/apps_registry.c base/ntos/ke/amd64/klog64.c \
+            windows/core/fbcon.c windows/core/font.c -lz -o /tmp/host_m72test_asan
+          rm -rf /tmp/m75_asan_out
+          /tmp/host_m72test_asan build/host/m72_fixtures /tmp/m75_asan_out
+          python3 -B tools/verify_m31_reuse_controls.py --repo-root .
+          python3 -B tools/verify_m31_reuse_controls.py --self-test
+
+      - name: Login to GHCR and pull digest-pinned WO7 build container
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache verified upstream GNU GRUB 2.14 source tarball
+        uses: actions/cache@v4
+        with:
+          path: third_party/grub-2.14-dist
+          key: ${{ runner.os }}-grub-2.14-dist-bc8d3c73535b-v1
+
+      - name: Pre-fetch & verify declared upstream inputs
+        run: |
+          set -euo pipefail
+          bash tools/fetch_m16_xxd.sh
+          bash tools/fetch_m27_utils.sh
+          bash tools/fetch_m44_grub.sh --verify-only --cache-dir "$PWD/third_party/grub-2.14-dist"
+
+      - name: Build Paragon OS, M48 Wine DLLs & M49 Tier 2 DLLs in offline WO7 container
+        run: |
+          set -euo pipefail
+          docker pull "${BUILD_CONTAINER}"
+          VER="$(tr -d '[:space:]' < VERSION)"
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          APEX_BUILD_ID="git-$(git rev-parse HEAD)"
+          mkdir -p build/m75-rc build/m75-wine-dlls build/m75-tier2-dlls
+          docker run --rm --network=none \
+            -e SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH}" \
+            -e APEX_BUILD_ID="${APEX_BUILD_ID}" \
+            -e TZ=UTC \
+            -e VER="${VER}" \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            "${BUILD_CONTAINER}" \
+            bash -euo pipefail -c '
+              python3 -B tools/m48_wine/build_wine_dlls.py --repo-root . --out-dir build/m75-wine-dlls
+              python3 -B tools/m49_qt/build_tier2_dlls.py --repo-root . --out-dir build/m75-tier2-dlls
+              bash tools/fetch_m44_grub.sh \
+                --prefix /workspace/third_party/grub-2.14-prefix \
+                --cache-dir /workspace/third_party/grub-2.14-dist
+              export PATH="/workspace/third_party/grub-2.14-prefix/bin:$PATH"
+              make -j4 ARCH=amd64 all
+              python3 -B tools/build_release_bundle.py \
+                --repo-root . \
+                --build-dir build/amd64 \
+                --out-dir "build/m75-rc/release-v${VER}"
+              python3 -B tools/verify_dll_contracts.py --disk-template "build/m75-rc/release-v${VER}/apex-os-v${VER}-disk-template.img"
+            '
+
+      - name: Run Dual-Backend (BGA & virtio-gpu 2D) Live QEMU M75 Kvantum Qualification
+        run: |
+          set -euo pipefail
+          VER="$(tr -d '[:space:]' < VERSION)"
+          python3 -B tools/m75_kvantum/run_m75_qual.py \
+            --iso "build/m75-rc/release-v${VER}/apex-os-v${VER}-amd64.iso" \
+            --disk-template "build/m75-rc/release-v${VER}/apex-os-v${VER}-disk-template.img" \
+            --bundle-dir build/m75-win-bundle/bundle \
+            --wine-dlls-dir build/m75-wine-dlls \
+            --tier2-dlls-dir build/m75-tier2-dlls \
+            --out-dir build/m75-qual \
+            --backends bga,virtio-gpu
+
+      - name: Upload M75 Qualification Evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m75-dual-backend-qual-evidence
+          path: |
+            build/m75-qual/m75_qual_report.json
+            build/m75-qual/*/*.ppm
+            build/m75-qual/*/*serial.log

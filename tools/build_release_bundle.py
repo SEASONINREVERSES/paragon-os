@@ -1280,6 +1280,7 @@ def build_integrated_fat32_disk(
     ux_root_exes = {"PARAGONSHELL.EXE", "PARAGONSET.EXE", "PRGNMON.EXE"}
     ux_skip_configs = {
         "BREEZELIGHT.COLORS", "BREEZEDARK.COLORS",
+        "KVARC.COLORS", "KVARCDARK.COLORS",
         "PANELS.DEFAULT.JSON", "APPS.JSON",
         "PARAGON-BREEZE-LIGHT.SVG", "PARAGON-BREEZE-DARK.SVG", "CLASSIC-NT.SVG",
     }
@@ -1306,7 +1307,7 @@ def build_integrated_fat32_disk(
             if not fp.is_file():
                 continue
             rel = fp.relative_to(ux_bundle_dir).as_posix()
-            if rel.upper() in ux_skip_files or rel.upper() in ux_root_exes or rel.upper() in ux_skip_configs:
+            if rel.upper() in ux_skip_files or rel.upper() in ux_root_exes or rel.upper() in ux_skip_configs or rel.upper().startswith("KVANTUM/"):
                 continue
             _ensure_subdir(fp.relative_to(ux_bundle_dir).parent.as_posix())
             subprocess.run(
@@ -1346,6 +1347,7 @@ def build_integrated_fat32_disk(
         for src_sub, dst_sub in (
             (repo_root / "assets" / "config", "CONFIG"),
             (repo_root / "assets" / "themes" / "colors", "PARAGON/THEMES/COLORS"),
+            (repo_root / "assets" / "themes" / "kvantum", "PARAGON/THEMES/KVANTUM"),
             (repo_root / "assets" / "wallpapers", "PARAGON/WALLPAPERS"),
             (repo_root / "assets" / "fonts", "FONTS"),
         ):

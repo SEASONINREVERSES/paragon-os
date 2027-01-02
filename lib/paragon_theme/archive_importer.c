@@ -257,7 +257,7 @@ int paragon_archive_is_allowed_entry(const char *norm_path,
 
         /* Strict allowlist */
         static const char *const kAllowed[] = {
-            ".colors", ".ini", ".json", ".svg", ".svgz",
+            ".colors", ".kvconfig", ".ini", ".json", ".svg", ".svgz",
             ".png", ".theme", ".txt", NULL
         };
         for (int i = 0; kAllowed[i]; ++i) {
@@ -762,6 +762,9 @@ static int path_contains_ci(const char *path, const char *needle) {
 
 static int detect_assets_and_validate_budgets(const STAGED_TABLE *tbl,
                                               PARAGON_ARCHIVE_RESULT *res) {
+    char first_kvconfig[PARAGON_ARCHIVE_PATH_MAX];
+    first_kvconfig[0] = '\0';
+    int has_kv_svg = 0;
     for (size_t i = 0; i < tbl->count; ++i) {
         const STAGED_ENTRY *e = &tbl->items[i];
         const char *p = e->norm_path;
@@ -794,6 +797,17 @@ static int detect_assets_and_validate_budgets(const STAGED_TABLE *tbl,
             res->detected_flags |= PARAGON_IMPORT_HAS_WALLPAPERS;
             if (!res->first_wallpaper[0]) copy_str(res->first_wallpaper, sizeof(res->first_wallpaper), p);
         }
+        if (path_ends_with_ci(p, ".kvconfig")) {
+            if (!first_kvconfig[0]) copy_str(first_kvconfig, sizeof(first_kvconfig), p);
+        }
+        if (path_ends_with_ci(p, ".svg") || path_ends_with_ci(p, ".svgz")) {
+            has_kv_svg = 1;
+        }
+    }
+    /* WO-M75: Auto-detect Kvantum theme bundle (.kvconfig + .svg/.svgz) */
+    if (first_kvconfig[0] && has_kv_svg) {
+        res->detected_flags |= PARAGON_IMPORT_HAS_KVANTUM;
+        copy_str(res->first_kvantum_theme, sizeof(res->first_kvantum_theme), first_kvconfig);
     }
     return PARAGON_ARCHIVE_OK;
 }

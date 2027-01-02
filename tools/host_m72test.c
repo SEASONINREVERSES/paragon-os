@@ -145,6 +145,22 @@ static void test_fbcon_hang_dump(void) {
            dumped, st.VramReadbacks, st.FlushCount);
 }
 
+static void test_kvantum_archive(const char *fixture_dir, const char *fname, const char *dest_dir) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", fixture_dir, fname);
+    PARAGON_ARCHIVE_OPTS opts;
+    memset(&opts, 0, sizeof(opts));
+    PARAGON_ARCHIVE_RESULT res;
+    int st = paragon_archive_import_file(path, dest_dir, &opts, &res);
+    assert(st == PARAGON_ARCHIVE_OK);
+    assert((res.detected_flags & PARAGON_IMPORT_HAS_KVANTUM) != 0);
+    assert((res.detected_flags & PARAGON_IMPORT_HAS_COLORS) != 0);
+    assert(strstr(res.first_kvantum_theme, "KvSample.kvconfig") != NULL);
+    assert(res.files_extracted == 3U);
+    printf("[M75_HOST] PASS Kvantum archive %s (files=%u theme=%s)\n",
+           fname, res.files_extracted, res.first_kvantum_theme);
+}
+
 int main(int argc, char **argv) {
     if (argc < 3) {
         fprintf(stderr, "Usage: %s <fixture_dir> <work_out_dir>\n", argv[0]);
@@ -185,6 +201,15 @@ int main(int argc, char **argv) {
     test_negative_archive(fdir, "neg_bomb.tar.gz", dst, PARAGON_ARCHIVE_ERR_SIZE_LIMIT, 262144U);
     snprintf(dst, sizeof(dst), "%s/neg_bombxz", odir);
     test_negative_archive(fdir, "neg_bomb.tar.xz", dst, PARAGON_ARCHIVE_ERR_SIZE_LIMIT, 262144U);
+
+    snprintf(dst, sizeof(dst), "%s/pos_kv_zip", odir);
+    test_kvantum_archive(fdir, "pos_kvantum.zip", dst);
+    snprintf(dst, sizeof(dst), "%s/pos_kv_targz", odir);
+    test_kvantum_archive(fdir, "pos_kvantum.tar.gz", dst);
+    snprintf(dst, sizeof(dst), "%s/neg_kv_dll", odir);
+    test_negative_archive(fdir, "neg_kvantum_dll.zip", dst, PARAGON_ARCHIVE_ERR_DISALLOWED_TYPE, 0);
+    snprintf(dst, sizeof(dst), "%s/neg_kv_trav", odir);
+    test_negative_archive(fdir, "neg_kvantum_trav.tar.gz", dst, PARAGON_ARCHIVE_ERR_PATH_TRAVERSAL, 0);
 
     test_apps_registry();
     test_fbcon_hang_dump();

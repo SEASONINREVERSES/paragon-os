@@ -129,3 +129,13 @@ Paragon OS bundles pre-rasterized assets and downloads pinned, **unmodified** up
     - `assets/fonts/DejaVuSans-Bold.ttf`: `0d977336a6d5fba34eab8e3199eb218327161b5143749f802982c2bc34df0c96`
     - `assets/fonts/DejaVuSansMono.ttf`: `0f5db4f1749979d961019838b160bec74abdf7f9eca69553fe1aa856bbff49a4`
   - **License:** Permissive `Bitstream-Vera` / Arev Fonts license and Public Domain DejaVu modifications. Copyright (c) 2003 by Bitstream, Inc.; Copyright (c) 2006 by Tavmjong Bah. Permission is hereby granted, free of charge, to any person obtaining a copy of the fonts accompanying this license and associated documentation files, to reproduce and distribute the Font Software, including without limitation the rights to use, copy, merge, publish, distribute, and/or sell copies of the Font Software, subject to retaining the copyright and license notice and not selling the Font Software by itself.
+
+## 16. WO-M75 Isolated Kvantum 1.1.9 SVG `QStylePlugin` & Curated Sample Themes
+
+- **Isolated Upstream Kvantum `1.1.9` Qt 5 `QStylePlugin` (`\APEX\QT5\styles\kvantum.dll`):**
+  - **Upstream Project:** Pedram Pourang (`tsujan/Kvantum`, `https://github.com/tsujan/Kvantum`)
+  - **Pinned Version:** `V1.1.9` (commit `7ffda1bab2a08f566eaa8d371a2381357e5b1f8b`)
+  - **Source Tarball:** `Kvantum-1.1.9.tar.gz` (`https://github.com/tsujan/Kvantum/archive/refs/tags/V1.1.9.tar.gz`), SHA-256 `1104eec6403d5d7b57b60ab0af3736928ca81e435e9ccc9ad8e94a00c62feecc`
+  - **License & Isolation Boundary:** `GPL-3.0-or-later`. Built reproducibly (`Build 1 == Build 2`) by `tools/m75_kvantum/build_kvantum_style.py` exclusively as an isolated runtime `QStylePlugin` DLL (`\APEX\QT5\styles\kvantum.dll`) with `qt5-x11extras`, `libX11`, `libXext`, and `KWindowSystem` blur paths stripped via MIT compatibility shims in `third_party/kvantum/shim/` and pure-return `DllMain`. Zero GPL code is ever linked into any Paragon OS MIT binary. Distributed builds accompany `kvantum.dll` with `m75-kvantum-corresponding-source.tar.gz` and `COPYING.GPL-3.0`.
+- **Curated Sample Kvantum Themes (`KvArc` Light + `KvArcDark` Dark, `<= 1.5 MiB` total):**
+  - Staged under `\APEX\PARAGON\THEMES\KVANTUM\KvArc\`, `\APEX\PARAGON\THEMES\KVANTUM\KvArcDark\`, and paired `.colors` files under `\APEX\PARAGON\THEMES\COLORS\KvArc*.colors` from the pinned `V1.1.9` source tarball (`GPL-3.0-or-later`).

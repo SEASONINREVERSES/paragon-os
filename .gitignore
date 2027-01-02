@@ -30,3 +30,6 @@ __pycache__/
 !third_party/breeze/
 !third_party/breeze/shim/
 !third_party/breeze/shim/**
+!third_party/kvantum/
+!third_party/kvantum/shim/
+!third_party/kvantum/shim/**

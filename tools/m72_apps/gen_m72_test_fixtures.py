@@ -109,7 +109,23 @@ def generate_all(out_dir: Path) -> None:
     write_tar(out_dir / "neg_bomb.tar.xz", "w:xz",
               {"MyTheme/huge.txt": b"B" * (2 * 1024 * 1024)}, [])
 
-    print(f"[M72_FIXTURES] Generated 14 test archives in {out_dir}")
+    # WO-M75: Positive Kvantum bundle (.kvconfig + .svg + paired .colors)
+    kv_files = {
+        "KvSample/KvSample.kvconfig": b"[%General]\nauthor=Paragon\n[GeneralColors]\nwindow.color=#eff0f1\n",
+        "KvSample/KvSample.svg": b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"/>",
+        "KvSample/KvSample.colors": b"[WM]\nactiveBackground=231,232,235\nactiveForeground=0,0,0\n",
+    }
+    write_zip(out_dir / "pos_kvantum.zip", kv_files, [])
+    write_tar(out_dir / "pos_kvantum.tar.gz", "w:gz", kv_files, [])
+
+    # WO-M75: Negative Kvantum bundles (smuggled DLL & traversal .kvconfig)
+    kv_bad_dll = dict(kv_files)
+    kv_bad_dll["KvSample/evil.dll"] = b"MZ\x90\x00"
+    write_zip(out_dir / "neg_kvantum_dll.zip", kv_bad_dll, [])
+    write_tar(out_dir / "neg_kvantum_trav.tar.gz", "w:gz",
+              {"../evil.kvconfig": b"[%General]\n"}, [])
+
+    print(f"[M72_FIXTURES] Generated 18 test archives in {out_dir}")
 
 
 if __name__ == "__main__":

@@ -99,7 +99,14 @@
     "\\APEX\\PARAGON\\WALLPAPERS\\classic-nt.svg",
     "\\APEX\\FONTS\\DejaVuSans.ttf",
     "\\APEX\\FONTS\\DejaVuSans-Bold.ttf",
-    "\\APEX\\FONTS\\DejaVuSansMono.ttf"
+    "\\APEX\\FONTS\\DejaVuSansMono.ttf",
+    "\\APEX\\PARAGON\\THEMES\\COLORS\\KvArc.colors",
+    "\\APEX\\PARAGON\\THEMES\\COLORS\\KvArcDark.colors",
+    "\\APEX\\PARAGON\\THEMES\\KVANTUM\\kvantum.kvconfig",
+    "\\APEX\\PARAGON\\THEMES\\KVANTUM\\KvArc\\KvArc.kvconfig",
+    "\\APEX\\PARAGON\\THEMES\\KVANTUM\\KvArc\\KvArc.svg",
+    "\\APEX\\PARAGON\\THEMES\\KVANTUM\\KvArcDark\\KvArcDark.kvconfig",
+    "\\APEX\\PARAGON\\THEMES\\KVANTUM\\KvArcDark\\KvArcDark.svg"
   ],
   "integrated_ux_files": [
     "\\APEX\\PARAGONSHELL.EXE",
@@ -117,6 +124,7 @@
     "\\APEX\\QT5\\imageformats\\qsvg.dll",
     "\\APEX\\QT5\\iconengines\\qsvgicon.dll",
     "\\APEX\\QT5\\styles\\breeze.dll",
+    "\\APEX\\QT5\\styles\\kvantum.dll",
     "\\APEX\\QT5\\widgets\\w_launch.dll",
     "\\APEX\\QT5\\widgets\\w_taskbr.dll",
     "\\APEX\\QT5\\widgets\\w_tray.dll",

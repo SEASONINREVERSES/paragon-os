@@ -2,8 +2,8 @@
   "schema_version": "1.0.0",
   "project": "Apex OS / Ape X",
   "project_license": "MIT",
-  "milestone": "M70",
-  "updated_utc": "2026-12-27T15:45:00Z",
+  "milestone": "WO-M75",
+  "updated_utc": "2027-01-02",
   "reactos_pin": {
     "repository": "https://github.com/reactos/reactos",
     "revision": "9425bc517909906e8299c99653e2558c618a48bd",
@@ -327,6 +327,36 @@
         "assets/fonts/DejaVuSans-Bold.ttf": "0d977336a6d5fba34eab8e3199eb218327161b5143749f802982c2bc34df0c96",
         "assets/fonts/DejaVuSansMono.ttf": "0f5db4f1749979d961019838b160bec74abdf7f9eca69553fe1aa856bbff49a4"
       }
+    },
+    {
+      "id": "tsujan-kvantum-qstyle",
+      "name": "Kvantum 1.1.9 SVG QStylePlugin (\\APEX\\QT5\\styles\\kvantum.dll) & Curated KvArc/KvArcDark Sample Themes",
+      "target_milestone": "M75",
+      "upstream_repo": "https://github.com/tsujan/Kvantum",
+      "revision": "7ffda1bab2a08f566eaa8d371a2381357e5b1f8b",
+      "version_tag": "V1.1.9",
+      "upstream_paths": [
+        "Kvantum-1.1.9.tar.gz",
+        "Kvantum/style/qt5/",
+        "Kvantum/style/themeconfig/default*",
+        "Kvantum/themes/kvthemes/KvArc/",
+        "Kvantum/themes/kvthemes/KvArcDark/",
+        "Kvantum/themes/colors/KvArc.colors",
+        "Kvantum/themes/colors/KvArcDark.colors"
+      ],
+      "original_provenance": "Pedram Pourang (tsujan/Kvantum)",
+      "license_spdx": "GPL-3.0-or-later",
+      "license_audit_status": "VERIFIED",
+      "decision": "import",
+      "imported": true,
+      "modified": true,
+      "distribution_obligation": "Strict MIT/GPL fencing: compiled exclusively as an isolated runtime QStylePlugin DLL (\\APEX\\QT5\\styles\\kvantum.dll) with qt5-x11extras, libX11, libXext, and KWindowSystem blur paths stripped via MIT shim (third_party/kvantum/shim/). Ship COPYING.GPL-3.0, THIRD_PARTY_LICENSES.md, and m75-kvantum-corresponding-source.tar.gz.",
+      "notice_files": [
+        "THIRD_PARTY_LICENSES.md",
+        "COPYING.GPL-3.0"
+      ],
+      "delta_doc": "Minimal deterministic Win32/Paragon INI fixups applied by tools/m75_kvantum/build_kvantum_style.py (QSettings::NativeFormat -> QSettings::IniFormat and DATADIR/appDir kvantum.kvconfig fallback) plus MIT no-op KWindowEffects shim and pure-return DllMain in third_party/kvantum/shim/, all bundled inside m75-kvantum-corresponding-source.tar.gz.",
+      "sha256": "1104eec6403d5d7b57b60ab0af3736928ca81e435e9ccc9ad8e94a00c62feecc"
     }
   ],
   "candidates": [
